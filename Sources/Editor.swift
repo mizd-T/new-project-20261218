@@ -530,8 +530,7 @@ struct EditorView: View {
                     barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
                     barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
             }
-            // 固定宽度不滚动：图标等分全显示，换元素类型宽度不跳
-            .frame(width: 340)
+            // 宽度随工具数量伸缩：4个短胶囊、9个长胶囊，不拉满等分
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(Theme.card.opacity(0.96))
             .clipShape(Capsule())
@@ -549,7 +548,6 @@ struct EditorView: View {
                 .foregroundStyle(title == "删除" ? Theme.primary : Theme.ink)
                 .frame(width: 36, height: 36)
                 .background(Theme.cream).clipShape(Circle())
-                .frame(maxWidth: .infinity)
         }
         .accessibilityLabel(title)
     }
@@ -662,10 +660,12 @@ struct EditorView: View {
         }
         .background(Theme.cream.ignoresSafeArea())
         .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 if brushMode != 0 { brushPill }
                 selectionBar
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 16)
             .padding(.bottom, 72)
         }
         .toolbar(.hidden, for: .tabBar)
