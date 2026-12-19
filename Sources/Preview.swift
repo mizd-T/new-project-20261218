@@ -222,6 +222,8 @@ struct JournalPreviewView: View {
         }
         .background(Theme.cream.ignoresSafeArea())
         .toolbar(.hidden, for: .tabBar)
+        .toolbarBackground(Theme.cream, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationTitle(journal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

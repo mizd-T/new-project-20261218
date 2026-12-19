@@ -202,12 +202,58 @@ enum Theme {
     static func softColor(_ idx: Int) -> Color { soft[abs(idx) % soft.count] }
 }
 
+// 设计规范：间距 4/8/12/16/20/24，页面边距 18，卡片圆角 20，内嵌圆角 14
+enum Space {
+    static let page: CGFloat = 18
+    static let section: CGFloat = 20
+    static let card: CGFloat = 16
+    static let gap: CGFloat = 12
+}
+enum Radius {
+    static let card: CGFloat = 20
+    static let inner: CGFloat = 14
+    static let button: CGFloat = 16
+}
+
+// 主按钮统一样式：高 50、圆角 16、主色底白字
+struct PrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .bold, design: .rounded))
+            .frame(maxWidth: .infinity).frame(height: 50)
+            .foregroundStyle(.white).background(Theme.primary)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.button))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+// 空状态统一样式：图标圆底 + 一句话 + 可选按钮
+struct EmptyState: View {
+    let icon: String
+    let title: String
+    var hint: String = ""
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(Theme.primary)
+                .frame(width: 60, height: 60).background(Theme.primarySoft).clipShape(Circle())
+            Text(title).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+            if !hint.isEmpty {
+                Text(hint).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 32)
+    }
+}
+
 extension View {
-    func cardStyle(radius: CGFloat = 20) -> some View {
+    func cardStyle(radius: CGFloat = Radius.card) -> some View {
         self.background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).stroke(Theme.line, lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.04), radius: 8, y: 2)
+            .shadow(color: Color.black.opacity(0.05), radius: 10, y: 3)
     }
 }
 

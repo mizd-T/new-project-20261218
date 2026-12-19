@@ -27,13 +27,13 @@ struct Header: View {
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(Theme.primary)
-                .frame(width: 52, height: 52)
+                .frame(width: 48, height: 48)
                 .background(Theme.primarySoft)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.inner))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                 Text(sub).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.sub)
             }
             Spacer()
@@ -45,7 +45,7 @@ struct SectionTitle: View {
     let title: String; var trailing: String = ""
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+            Text(title).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
             Spacer()
             if !trailing.isEmpty {
                 Text(trailing).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.sub)
@@ -116,7 +116,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: Space.section) {
                     Header(title: "贴贴手账", sub: dateText + " · 记录今天的小事", icon: "book.closed.fill")
                     moodCard.appearIn(1)
                     HStack {
@@ -128,7 +128,9 @@ struct HomeView: View {
                         }
                         .accessibilityLabel(store.homeListLayout ? "切换网格" : "切换列表")
                     }
-                    if store.homeListLayout {
+                    if store.journals.isEmpty {
+                        EmptyState(icon: "book.closed", title: "还没有手账本", hint: "点下面新建一本，开始记录今天")
+                    } else if store.homeListLayout {
                         VStack(spacing: 12) {
                             ForEach(Array(store.journals.enumerated()), id: \.element.id) { idx, j in
                                 journalRow(j, idx: idx).appearIn(idx + 2)
@@ -143,11 +145,7 @@ struct HomeView: View {
                     }
                     Button { newName = ""; showNew = true } label: {
                         Label("新建手账本", systemImage: "plus")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .frame(maxWidth: .infinity).frame(height: 52)
-                            .foregroundStyle(.white).background(Theme.primary)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                    }.buttonStyle(PressableStyle())
+                    }.buttonStyle(PrimaryButtonStyle())
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
@@ -203,7 +201,7 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(16).cardStyle(radius: 20)
+        .padding(16).cardStyle()
     }
     func journalCard(_ j: Journal, idx: Int) -> some View {
         NavigationLink { JournalPreviewView(journal: store.binding(for: j.id)) } label: {
@@ -217,7 +215,7 @@ struct HomeView: View {
                 Text("共 \(j.pages.count) 页 · \(j.updated.formatted(date: .abbreviated, time: .shortened))")
                     .font(.system(size: 11)).foregroundStyle(Theme.sub).lineLimit(1)
             }
-            .padding(12).cardStyle(radius: 20)
+            .padding(12).cardStyle()
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -246,7 +244,7 @@ extension HomeView {
                 Spacer()
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.line)
             }
-            .padding(12).cardStyle(radius: 20)
+            .padding(12).cardStyle()
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -270,7 +268,7 @@ struct TemplatesView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Space.section) {
                     Header(title: "模板中心", sub: "一键套用 · 自由编辑", icon: "square.grid.2x2.fill")
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Theme.sub)
@@ -302,10 +300,7 @@ struct TemplatesView: View {
                         ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, t in templateCard(t).appearIn(idx + 2).scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.75).scaleEffect(phase.isIdentity ? 1 : 0.97) } }
                     }
                     if filtered.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass").font(.system(size: 26)).foregroundStyle(Theme.sub)
-                            Text("没有找到这样的模板").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.sub)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 36)
+                        EmptyState(icon: "magnifyingglass", title: "没有找到这样的模板", hint: "换个关键词或分类试试")
                     }
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
@@ -337,12 +332,12 @@ struct TemplatesView: View {
             Button { applied = store.applyTemplate(t) } label: {
                 Label("套用这个模板", systemImage: "wand.and.stars")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .frame(maxWidth: .infinity).frame(height: 42)
+                    .frame(maxWidth: .infinity).frame(height: 44)
                     .foregroundStyle(.white).background(Theme.primary)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.inner))
             }.buttonStyle(PressableStyle())
         }
-        .padding(12).cardStyle(radius: 20)
+        .padding(12).cardStyle()
     }
 }
 
@@ -368,7 +363,7 @@ struct CheckinView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: Space.section) {
                     Header(title: "打卡", sub: "心情日历 · 习惯养成", icon: "checkmark.circle.fill")
                     moodCalendar.appearIn(1)
                     habitsSection.appearIn(2)
@@ -424,7 +419,7 @@ struct CheckinView: View {
                 }
             }
         }
-        .padding(16).cardStyle(radius: 20)
+        .padding(16).cardStyle()
     }
     var habitsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -463,10 +458,10 @@ struct CheckinView: View {
             }
             ForEach(Array(store.habits.enumerated()), id: \.element.id) { idx, h in habitRow(h, idx: idx) }
             if store.habits.isEmpty {
-                Text("还没有习惯，点右上角加一个吧").font(.system(size: 14)).foregroundStyle(Theme.sub)
+                EmptyState(icon: "checkmark.circle", title: "还没有习惯", hint: "点右上角加一个，每天打个勾")
             }
         }
-        .padding(16).cardStyle(radius: 20)
+        .padding(16).cardStyle()
     }
     func habitRow(_ h: Habit, idx: Int) -> some View {
         let done = h.doneDates.contains(dayKey(Date()))
@@ -558,7 +553,7 @@ struct DiscoverView: View {
             }
             .font(.system(size: 14, weight: .semibold))
         }
-        .padding(14).cardStyle(radius: 20)
+        .padding(14).cardStyle()
     }
 }
 
@@ -587,7 +582,7 @@ struct ProfileView: View {
                             .padding(.horizontal, 14).frame(height: 34)
                             .background(Theme.primarySoft).clipShape(Capsule())
                     }
-                    .padding(16).cardStyle(radius: 20)
+                    .padding(16).cardStyle()
                     SectionTitle(title: "我的记录")
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                         statCard("book.closed.fill", "手账本", "\(store.journals.count) 本")
@@ -631,7 +626,7 @@ struct ProfileView: View {
                             }.pickerStyle(.segmented).frame(width: 150)
                         }
                     }
-                    .padding(16).cardStyle(radius: 20)
+                    .padding(16).cardStyle()
                     VStack(spacing: 0) {
                         row("internaldrive.fill", "本地存储", "已保存在本机")
                         Divider().overlay(Theme.line).padding(.leading, 52)
@@ -641,7 +636,7 @@ struct ProfileView: View {
                         Divider().overlay(Theme.line).padding(.leading, 52)
                         row("info.circle.fill", "关于贴贴手账", "v4.0")
                     }
-                    .padding(.vertical, 6).cardStyle(radius: 20)
+                    .padding(.vertical, 6).cardStyle()
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
@@ -663,7 +658,7 @@ struct ProfileView: View {
             Text(title).font(.system(size: 12)).foregroundStyle(Theme.sub)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12).cardStyle(radius: 18)
+        .padding(12).cardStyle()
     }
     func row(_ icon: String, _ title: String, _ value: String) -> some View {
         HStack(spacing: 12) {

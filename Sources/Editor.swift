@@ -543,6 +543,8 @@ struct EditorView: View {
             .animation(.spring(response: 0.45, dampingFraction: 0.7), value: brushMode)
         }
         .toolbar(.hidden, for: .tabBar)
+        .toolbarBackground(Theme.cream, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .onAppear { pageIndex = initialPage; clampPage() }
         .onChange(of: journal.pages.count) { _, _ in clampPage() }
         .alert("删除这一页？", isPresented: $confirmDeletePage) {
