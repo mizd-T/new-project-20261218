@@ -261,7 +261,7 @@ struct EditorView: View {
         let target = pos + direction
         guard order.indices.contains(target) else { journal.pages[pageIndex].elements = els; return }
         let other = order[target]
-        swap(&els[i].z, &els[other].z)
+        let tmpZ = els[i].z; els[i].z = els[other].z; els[other].z = tmpZ
         journal.pages[pageIndex].elements = els
     }
     func addPage() {
