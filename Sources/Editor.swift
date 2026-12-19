@@ -1,7 +1,7 @@
 import SwiftUI
 import PhotosUI
 
-struct PaperBackground: View {
+struct PaperBackground: View, Equatable {
     let paper: PaperKind
     var body: some View {
         ZStack {
@@ -87,8 +87,15 @@ struct PaperBackground: View {
     }
 }
 
-struct ElementContent: View {
+struct ElementContent: View, Equatable {
     let el: JournalElement
+    // 不比 imageData 字节，避免每次重绘都 memcmp 大图
+    static func == (a: ElementContent, b: ElementContent) -> Bool {
+        a.el.id == b.el.id && a.el.kind == b.el.kind && a.el.text == b.el.text
+            && a.el.fontSize == b.el.fontSize && a.el.colorIdx == b.el.colorIdx
+            && a.el.fontStyle == b.el.fontStyle
+            && (a.el.imageData?.count ?? 0) == (b.el.imageData?.count ?? 0)
+    }
     var body: some View {
         switch el.kind {
         case .text:
@@ -103,8 +110,8 @@ struct ElementContent: View {
             StickerView(kind: normalizedSticker(el.text), color: Theme.color(el.colorIdx), size: el.fontSize)
                 .shadow(color: .black.opacity(0.10), radius: 4, y: 3)
         case .image:
-            if let data = el.imageData, let img = UIImage(data: data) {
-                Image(uiImage: img).resizable().scaledToFill().frame(width: 175, height: 175)
+            if let data = el.imageData {
+                CachedPhoto(data: data).frame(width: 175, height: 175)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .padding(7).background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 22))
@@ -138,21 +145,38 @@ struct ElementContent: View {
     }
 }
 
+// 照片只解码一次并缓存，避免每次视图重建都重新解码 JPEG 造成卡顿
+struct CachedPhoto: View {
+    let data: Data
+    @State private var image: UIImage?
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Theme.cream.overlay(Image(systemName: "photo.fill").foregroundStyle(Theme.primary))
+            }
+        }
+        .clipped()
+        .onAppear { if image == nil { image = UIImage(data: data) } }
+        .onChange(of: data.count) { _, _ in image = UIImage(data: data) }
+    }
+}
+
 struct DraggableElement: View {
     @Binding var el: JournalElement
     let canvas: CGSize
     let selected: Bool
     let onSelect: () -> Void
     @State private var drag = CGSize.zero
+    @State private var isDragging = false
     @State private var popped = false
     @State private var mag: CGFloat = 1
     @State private var rot: Angle = .zero
     var body: some View {
-        ElementContent(el: el)
-            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3) * (selected ? 1.03 : 1))
-            .shadow(color: Color.black.opacity(drag == .zero ? 0 : 0.18), radius: drag == .zero ? 0 : 10, y: drag == .zero ? 0 : 6)
-            .animation(.spring(response: 0.38, dampingFraction: 0.68), value: selected)
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: drag == .zero)
+        ElementContent(el: el).equatable()
+            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3))
+            .shadow(color: Color.black.opacity(isDragging ? 0.18 : 0), radius: isDragging ? 10 : 0, y: isDragging ? 6 : 0)
             .opacity(popped ? 1 : 0)
             .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { popped = true } }
             .rotationEffect(.degrees(el.rotation) + rot)
@@ -173,14 +197,21 @@ struct DraggableElement: View {
                 }
             }
             .position(x: el.x * canvas.width + drag.width, y: el.y * canvas.height + drag.height)
-            .onTapGesture { onSelect() }
             .gesture(
-                DragGesture(minimumDistance: 2)
-                    .onChanged { v in onSelect(); drag = v.translation }
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        // 只更新本地偏移跟手：不改选中态、不写数据、不触发保存/重排
+                        if !isDragging { isDragging = true }
+                        drag = v.translation
+                    }
                     .onEnded { v in
-                        el.x = min(0.96, max(0.04, el.x + v.translation.width / canvas.width))
-                        el.y = min(0.97, max(0.03, el.y + v.translation.height / canvas.height))
+                        isDragging = false
+                        if abs(v.translation.width) > 0.5 || abs(v.translation.height) > 0.5 {
+                            el.x = min(0.96, max(0.04, el.x + v.translation.width / canvas.width))
+                            el.y = min(0.97, max(0.03, el.y + v.translation.height / canvas.height))
+                        }
                         drag = .zero
+                        onSelect()
                     }
                     .simultaneously(with: MagnificationGesture()
                         .onChanged { mag = $0 }
@@ -321,10 +352,10 @@ struct EditorView: View {
     @ViewBuilder
     func canvasView(size: CGSize) -> some View {
         ZStack {
-            PaperBackground(paper: journal.pages[pageIndex].paper).zIndex(0)
+            PaperBackground(paper: journal.pages[pageIndex].paper).equatable().zIndex(0)
             strokesCanvas(size: size).zIndex(1)
             ForEach(journal.pages[min(pageIndex, journal.pages.count - 1)].elements) { el in
-                DraggableElement(el: elementBinding(el.id), canvas: size, selected: selected == el.id) { selected = el.id }
+                DraggableElement(el: elementBinding(el.id), canvas: size, selected: selected == el.id) { if selected != el.id { selected = el.id } }
                     .zIndex(10 + Double(max(0, el.z)))
             }
         }

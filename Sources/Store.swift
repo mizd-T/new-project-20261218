@@ -12,6 +12,7 @@ final class Store: ObservableObject {
     @Published var darkMode: Bool = false { didSet { UserDefaults.standard.set(darkMode, forKey: "darkMode") } }
     @Published var homeListLayout: Bool = false { didSet { UserDefaults.standard.set(homeListLayout, forKey: "homeListLayout") } }
     private var loading = false
+    private var saveWork: DispatchWorkItem?
     private var fileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("journals.json")
     }
@@ -41,7 +42,15 @@ final class Store: ObservableObject {
     }
     private func save() {
         guard !loading else { return }
-        if let data = try? JSONEncoder().encode(journals) { try? data.write(to: fileURL, options: .atomic) }
+        // 防抖：拖拽落盘等连续修改合并成一次写盘，不在手势里同步编码整本（含照片）
+        saveWork?.cancel()
+        let snapshot = journals
+        let url = fileURL
+        let work = DispatchWorkItem {
+            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
+        }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
     private func saveMeta() {
         guard !loading else { return }
