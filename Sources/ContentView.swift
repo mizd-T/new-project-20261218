@@ -28,17 +28,11 @@ struct ContentView: View {
                         tabButton(2, "打卡", "checkmark.circle.fill")
                     }
                     .padding(.horizontal, 8).padding(.vertical, 8)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.08), radius: 14, y: 5)
+                    .liquidGlassCapsule()
                     Spacer()
                     tabButton(3, "我的", "person.crop.circle.fill")
                         .padding(.horizontal, 8).padding(.vertical, 8)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-                        .shadow(color: Color.black.opacity(0.08), radius: 14, y: 5)
+                        .liquidGlassCapsule()
                 }
                 .padding(.horizontal, 18).padding(.bottom, 10)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -60,6 +54,25 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+// 原生 Liquid Glass 胶囊：iOS 26+ 用 glassEffect，低版本回退 ultraThinMaterial
+struct LiquidGlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content
+                .background(.ultraThinMaterial)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.08), radius: 14, y: 5)
+        }
+    }
+}
+
+extension View {
+    func liquidGlassCapsule() -> some View { modifier(LiquidGlassCapsule()) }
 }
 
 struct Header: View {
