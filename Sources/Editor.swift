@@ -41,6 +41,44 @@ struct PaperBackground: View {
                         }
                         y += 52; row += 1
                     }
+                case .wave:
+                    var p = Path()
+                    var y: CGFloat = 36
+                    while y < size.height {
+                        p.move(to: CGPoint(x: 0, y: y))
+                        var x: CGFloat = 0
+                        while x < size.width {
+                            p.addQuadCurve(to: CGPoint(x: x + 36, y: y), control: CGPoint(x: x + 18, y: y - 12))
+                            x += 36
+                        }
+                        y += 42
+                    }
+                    ctx.stroke(p, with: .color(Theme.dustyBlue.opacity(0.28)), lineWidth: 2)
+                case .confetti:
+                    let cols = [Theme.primary, Theme.mustard, Theme.sage, Theme.dustyBlue]
+                    var row = 0
+                    var y: CGFloat = 28
+                    while y < size.height {
+                        var x: CGFloat = row % 2 == 0 ? 24 : 50
+                        var k = row
+                        while x < size.width {
+                            let r = CGRect(x: x, y: y, width: 12, height: 4)
+                            ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(cols[k % 4].opacity(0.4)))
+                            x += 52; k += 1
+                        }
+                        y += 46; row += 1
+                    }
+                case .check:
+                    var y: CGFloat = 0; var row = 0
+                    while y < size.height {
+                        var x: CGFloat = row % 2 == 0 ? 0 : 34
+                        while x < size.width {
+                            ctx.fill(Path(CGRect(x: x, y: y, width: 34, height: 34)),
+                                     with: .color(Theme.primary.opacity(0.10)))
+                            x += 68
+                        }
+                        y += 34; row += 1
+                    }
                 default:
                     break
                 }
@@ -56,11 +94,11 @@ struct ElementContent: View {
         case .text:
             Text(el.text)
                 .font(styledFont(el.fontSize, style: el.fontStyle))
-                .foregroundStyle(Theme.color(el.colorIdx ?? 8))
+                .foregroundStyle(Theme.color(el.colorIdx ?? 11))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 270)
-                .shadow(color: Theme.color(el.colorIdx ?? 8).opacity(0.18), radius: 3, y: 2)
+                .shadow(color: Theme.color(el.colorIdx ?? 11).opacity(0.18), radius: 3, y: 2)
         case .sticker:
             StickerView(kind: normalizedSticker(el.text), color: Theme.color(el.colorIdx), size: el.fontSize)
                 .shadow(color: .black.opacity(0.10), radius: 4, y: 3)
@@ -68,7 +106,7 @@ struct ElementContent: View {
             if let data = el.imageData, let img = UIImage(data: data) {
                 Image(uiImage: img).resizable().scaledToFill().frame(width: 175, height: 175)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .padding(7).background(Color.white)
+                    .padding(7).background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 22))
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
             } else { Image(systemName: "photo.fill").foregroundStyle(Theme.primary) }
@@ -91,7 +129,7 @@ struct ElementContent: View {
         case .stamp:
             Text(el.text).font(cuteFont(15)).foregroundStyle(Theme.color(el.colorIdx))
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Color.white.opacity(0.85))
+                .background(Theme.card.opacity(0.9))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.color(el.colorIdx), lineWidth: 2))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         case .sketch:
@@ -148,6 +186,10 @@ let stickerGroups: [(String, [String])] = [
 
 struct EditorView: View {
     @Binding var journal: Journal
+    var initialPage: Int = 0
+    @State private var pageIndex: Int = 0
+    @State private var stickerColor: Int = 0
+    @State private var confirmDeletePage = false
     @State private var selected: UUID?
     @State private var brushMode = 0 // 0 off, 1 pen, 2 highlighter, 3 eraser
     @State private var brushColor = 0
@@ -171,15 +213,46 @@ struct EditorView: View {
 
     func snapshot() { undoStack.append(journal); if undoStack.count > 40 { undoStack.removeFirst() }; redoStack = [] }
     func addElement(_ el: JournalElement) {
-        snapshot(); var e = el; e.z = (journal.elements.map(\.z).max() ?? 0) + 1
-        journal.elements.append(e); selected = e.id
+        snapshot(); var e = el; e.z = (journal.pages[pageIndex].elements.map(\.z).max() ?? 0) + 1
+        journal.pages[pageIndex].elements.append(e); selected = e.id
     }
-    var selectedIndex: Int? { journal.elements.firstIndex(where: { $0.id == selected }) }
+    var selectedIndex: Int? { journal.pages[pageIndex].elements.firstIndex(where: { $0.id == selected }) }
+    func clampPage() {
+        if journal.pages.isEmpty { journal.pages = [JournalPage()] }
+        pageIndex = min(max(0, pageIndex), journal.pages.count - 1)
+    }
+    // 图层移动：先把 z 归一化为 1...n，再和相邻元素交换，z 永不为负、不会掉到纸面后面
+    func moveLayer(_ i: Int, direction: Int) {
+        snapshot()
+        var els = journal.pages[pageIndex].elements
+        let order = els.indices.sorted { els[$0].z < els[$1].z }
+        for (rank, idx) in order.enumerated() { els[idx].z = rank + 1 }
+        guard let pos = order.firstIndex(of: i) else { journal.pages[pageIndex].elements = els; return }
+        let target = pos + direction
+        guard order.indices.contains(target) else { journal.pages[pageIndex].elements = els; return }
+        let other = order[target]
+        swap(&els[i].z, &els[other].z)
+        journal.pages[pageIndex].elements = els
+    }
+    func addPage() {
+        snapshot()
+        var pg = JournalPage(); pg.paper = journal.pages[pageIndex].paper
+        journal.pages.insert(pg, at: pageIndex + 1)
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { pageIndex += 1 }
+        selected = nil
+    }
+    func deletePage() {
+        guard journal.pages.count > 1 else { return }
+        snapshot()
+        journal.pages.remove(at: pageIndex)
+        pageIndex = min(pageIndex, journal.pages.count - 1)
+        selected = nil
+    }
 
     @ViewBuilder
     func strokesCanvas(size: CGSize) -> some View {
         Canvas { ctx, s in
-            var all = journal.strokes
+            var all = journal.pages[pageIndex].strokes
             if !currentStroke.isEmpty {
                 all.append(Stroke(points: currentStroke, width: brushWidth,
                                   eraser: brushMode == 3, colorIdx: brushColor,
@@ -193,7 +266,7 @@ struct EditorView: View {
                     path.addLine(to: CGPoint(x: pt.x * s.width, y: pt.y * s.height))
                 }
                 let hl = stroke.highlighter ?? false
-                let color: Color = stroke.eraser ? journal.paper.base
+                let color: Color = stroke.eraser ? journal.pages[pageIndex].paper.base
                     : Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
                 let w = stroke.eraser ? 22 : (hl ? max(stroke.width * 4, 14) : stroke.width)
                 ctx.stroke(path, with: .color(color),
@@ -206,7 +279,7 @@ struct EditorView: View {
             .onEnded { _ in
                 if currentStroke.count > 1 {
                     snapshot()
-                    journal.strokes.append(Stroke(points: currentStroke, width: brushWidth,
+                    journal.pages[pageIndex].strokes.append(Stroke(points: currentStroke, width: brushWidth,
                                                   eraser: brushMode == 3, colorIdx: brushColor,
                                                   highlighter: brushMode == 2))
                 }
@@ -217,12 +290,13 @@ struct EditorView: View {
     @ViewBuilder
     func canvasView(size: CGSize) -> some View {
         ZStack {
-            PaperBackground(paper: journal.paper)
-            ForEach($journal.elements) { $el in
+            PaperBackground(paper: journal.pages[pageIndex].paper).zIndex(0)
+            strokesCanvas(size: size).zIndex(1)
+            ForEach(Binding(get: { journal.pages[min(pageIndex, journal.pages.count - 1)].elements },
+                                set: { journal.pages[min(pageIndex, journal.pages.count - 1)].elements = $0 })) { $el in
                 DraggableElement(el: $el, canvas: size, selected: selected == el.id) { selected = el.id }
-                    .zIndex(Double(el.z))
+                    .zIndex(10 + Double(max(0, el.z)))
             }
-            strokesCanvas(size: size)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 24))
@@ -236,39 +310,39 @@ struct EditorView: View {
         if let i = selectedIndex {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 16) {
-                    if journal.elements[i].kind == .sticker {
+                    if journal.pages[pageIndex].elements[i].kind == .sticker {
                         barButton("换色", "paintpalette.fill") {
                             snapshot()
-                            journal.elements[i].colorIdx = ((journal.elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
+                            journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
                         }
-                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.elements[i].fontSize += 6 }
+                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.pages[pageIndex].elements[i].fontSize += 6 }
                         barButton("缩小", "minus.magnifyingglass") {
-                            snapshot(); journal.elements[i].fontSize = max(20, journal.elements[i].fontSize - 6)
+                            snapshot(); journal.pages[pageIndex].elements[i].fontSize = max(20, journal.pages[pageIndex].elements[i].fontSize - 6)
                         }
                     }
-                    if journal.elements[i].kind == .text || journal.elements[i].kind == .note {
-                        barButton("改字", "pencil") { editingText = journal.elements[i].text; showEditText = true }
+                    if journal.pages[pageIndex].elements[i].kind == .text || journal.pages[pageIndex].elements[i].kind == .note {
+                        barButton("改字", "pencil") { editingText = journal.pages[pageIndex].elements[i].text; showEditText = true }
                         barButton("换色", "paintpalette.fill") {
                             snapshot()
-                            journal.elements[i].colorIdx = ((journal.elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
+                            journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
                         }
                         barButton("字体", "textformat") {
                             snapshot()
-                            journal.elements[i].fontStyle = ((journal.elements[i].fontStyle ?? 0) + 1) % fontStyleNames.count
+                            journal.pages[pageIndex].elements[i].fontStyle = ((journal.pages[pageIndex].elements[i].fontStyle ?? 0) + 1) % fontStyleNames.count
                         }
-                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.elements[i].fontSize += 3 }
+                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.pages[pageIndex].elements[i].fontSize += 3 }
                         barButton("缩小", "minus.magnifyingglass") {
-                            snapshot(); journal.elements[i].fontSize = max(11, journal.elements[i].fontSize - 3)
+                            snapshot(); journal.pages[pageIndex].elements[i].fontSize = max(11, journal.pages[pageIndex].elements[i].fontSize - 3)
                         }
                     }
                     barButton("复制", "doc.on.doc.fill") {
-                        var copy = journal.elements[i]
+                        var copy = journal.pages[pageIndex].elements[i]
                         copy.id = UUID(); copy.x = min(0.9, copy.x + 0.07); copy.y = min(0.92, copy.y + 0.05)
                         addElement(copy)
                     }
-                    barButton("上移", "arrow.up.circle.fill") { snapshot(); journal.elements[i].z += 10 }
-                    barButton("下移", "arrow.down.circle.fill") { snapshot(); journal.elements[i].z -= 10 }
-                    barButton("删除", "trash.fill") { snapshot(); journal.elements.remove(at: i); selected = nil }
+                    barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
+                    barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
+                    barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
                 }
                 .padding(.horizontal, 16)
             }
@@ -294,7 +368,7 @@ struct EditorView: View {
             tool("背景", "paintpalette.fill", Theme.ink) { showPaper = true }
         }
         .padding(.vertical, 10)
-        .background(Color.white)
+        .background(Theme.card)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
@@ -308,16 +382,71 @@ struct EditorView: View {
         Button(action: action) { toolLabel(title, icon, color) }
     }
 
+    var pageBar: some View {
+        HStack(spacing: 10) {
+            Button { if pageIndex > 0 { withAnimation { pageIndex -= 1 }; selected = nil } } label: {
+                Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold))
+            }.disabled(pageIndex == 0)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(journal.pages.enumerated()), id: \.element.id) { idx, pg in
+                        Button { withAnimation { pageIndex = idx }; selected = nil } label: {
+                            VStack(spacing: 2) {
+                                PaperBackground(paper: pg.paper)
+                                    .frame(width: 34, height: 45)
+                                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                                    .overlay(RoundedRectangle(cornerRadius: 7)
+                                        .stroke(idx == pageIndex ? Theme.primary : Theme.line,
+                                                lineWidth: idx == pageIndex ? 2.5 : 1))
+                                Text("\(idx + 1)").font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(idx == pageIndex ? Theme.primary : Theme.sub)
+                            }
+                        }
+                    }
+                    Button { addPage() } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: "plus").font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(Theme.primary)
+                                .frame(width: 34, height: 45)
+                                .background(Theme.primarySoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 7))
+                            Text("加页").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.primary)
+                        }
+                    }
+                }.padding(.horizontal, 2)
+            }
+            Text("第 \(pageIndex + 1)/\(journal.pages.count) 页")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.sub)
+                .fixedSize()
+            Button { confirmDeletePage = true } label: {
+                Image(systemName: "trash").font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(journal.pages.count > 1 ? Theme.primary : Theme.line)
+            }.disabled(journal.pages.count <= 1)
+            Button { if pageIndex < journal.pages.count - 1 { withAnimation { pageIndex += 1 }; selected = nil } } label: {
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
+            }.disabled(pageIndex >= journal.pages.count - 1)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .foregroundStyle(Theme.ink)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
                 let w: CGFloat = min(geo.size.width - 24, (geo.size.height - 12) * 0.75)
                 canvasView(size: CGSize(width: w, height: w / 0.75))
             }
+            pageBar
             selectionBar
             toolBar
         }
         .background(Theme.cream.ignoresSafeArea())
+        .onAppear { pageIndex = initialPage; clampPage() }
+        .onChange(of: journal.pages.count) { _, _ in clampPage() }
+        .alert("删除这一页？", isPresented: $confirmDeletePage) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) { deletePage() }
+        } message: { Text("第 \(pageIndex + 1) 页的内容会一起删掉。") }
         .navigationTitle(journal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -340,7 +469,7 @@ struct EditorView: View {
         .alert("修改文字", isPresented: $showEditText) {
             TextField("文字", text: $editingText)
             Button("取消", role: .cancel) {}
-            Button("保存") { if let i = selectedIndex { snapshot(); journal.elements[i].text = editingText } }
+            Button("保存") { if let i = selectedIndex { snapshot(); journal.pages[pageIndex].elements[i].text = editingText } }
         }
         .sheet(isPresented: $showExport) { exportSheet }
         .onChange(of: photoItem) { _, item in
@@ -362,6 +491,7 @@ struct EditorView: View {
                         .padding(16).background(Theme.cream)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                     Text("字体").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(Array(fontStyleNames.enumerated()), id: \.offset) { idx, name in
                             Button(name) { textStyle = idx }
@@ -372,7 +502,9 @@ struct EditorView: View {
                                 .clipShape(Capsule())
                         }
                     }
+                    }
                     Text("颜色").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
                             Button { textColor = idx } label: {
@@ -380,6 +512,7 @@ struct EditorView: View {
                                     .overlay(Circle().stroke(Theme.ink.opacity(textColor == idx ? 0.5 : 0), lineWidth: 2.5))
                             }
                         }
+                    }
                     }
                     HStack {
                         Text("字号 \(Int(textSize))").font(cuteFont(16)).foregroundStyle(Theme.ink)
@@ -408,7 +541,7 @@ struct EditorView: View {
                 }
                 .padding(20)
             }
-            .background(Color.white)
+            .background(Theme.card)
             .navigationTitle("添加文字").navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
@@ -418,6 +551,17 @@ struct EditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    Text("贴纸颜色").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
+                                Button { stickerColor = idx } label: {
+                                    Circle().fill(c).frame(width: 34, height: 34)
+                                        .overlay(Circle().stroke(Theme.ink.opacity(stickerColor == idx ? 0.55 : 0), lineWidth: 2.5))
+                                }
+                            }
+                        }
+                    }
                     ForEach(Array(stickerGroups.enumerated()), id: \.offset) { _, group in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.0).font(cuteFont(16)).foregroundStyle(Theme.ink)
@@ -428,10 +572,10 @@ struct EditorView: View {
                                                                   x: Double.random(in: 0.25...0.75),
                                                                   y: Double.random(in: 0.25...0.7),
                                                                   rotation: Double.random(in: -12...12),
-                                                                  fontSize: 52, colorIdx: idx % 7))
+                                                                  fontSize: 52, colorIdx: stickerColor))
                                         showStickers = false
                                     } label: {
-                                        StickerView(kind: s, color: Theme.color(idx % 7), size: 36)
+                                        StickerView(kind: s, color: Theme.color(stickerColor), size: 36)
                                             .frame(maxWidth: .infinity).frame(height: 56)
                                             .background(Theme.cream).clipShape(RoundedRectangle(cornerRadius: 16))
                                             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 1))
@@ -455,7 +599,7 @@ struct EditorView: View {
                 }
                 .padding(20)
             }
-            .background(Color.white)
+            .background(Theme.card)
             .navigationTitle("贴纸库").navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
@@ -467,13 +611,13 @@ struct EditorView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14),
                                     GridItem(.flexible(), spacing: 14)], spacing: 14) {
                     ForEach(PaperKind.allCases) { p in
-                        Button { snapshot(); journal.paper = p; showPaper = false } label: {
+                        Button { snapshot(); journal.pages[pageIndex].paper = p; showPaper = false } label: {
                             VStack(spacing: 8) {
                                 PaperBackground(paper: p)
                                     .aspectRatio(0.75, contentMode: .fit)
                                     .clipShape(RoundedRectangle(cornerRadius: 16))
                                     .overlay(RoundedRectangle(cornerRadius: 16)
-                                        .stroke(journal.paper == p ? Theme.primary : Theme.line, lineWidth: journal.paper == p ? 3 : 1))
+                                        .stroke(journal.pages[pageIndex].paper == p ? Theme.primary : Theme.line, lineWidth: journal.pages[pageIndex].paper == p ? 3 : 1))
                                 Text(p.rawValue).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
                             }
                         }
@@ -481,7 +625,7 @@ struct EditorView: View {
                 }
                 .padding(20)
             }
-            .background(Color.white)
+            .background(Theme.card)
             .navigationTitle("背景纸").navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
@@ -497,6 +641,7 @@ struct EditorView: View {
                     brushModeButton("关闭", "xmark.circle.fill", 0)
                 }
                 Text("颜色").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
                         Button { brushColor = idx; if brushMode == 0 || brushMode == 3 { brushMode = 1 } } label: {
@@ -505,16 +650,17 @@ struct EditorView: View {
                         }
                     }
                 }
+                }
                 HStack {
                     Text("粗细").font(cuteFont(16)).foregroundStyle(Theme.ink)
                     Slider(value: $brushWidth, in: 1...10, step: 0.5).tint(Theme.primary)
                 }
-                Button("清空涂鸦") { snapshot(); journal.strokes = [] }
+                Button("清空涂鸦") { snapshot(); journal.pages[pageIndex].strokes = [] }
                     .font(cuteFont(15)).foregroundStyle(Theme.primary)
                 Spacer()
             }
             .padding(20)
-            .background(Color.white)
+            .background(Theme.card)
             .navigationTitle("涂鸦").navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.height(340)])
@@ -554,20 +700,20 @@ struct EditorView: View {
     @MainActor func renderExport() -> UIImage? {
         let size = CGSize(width: 750, height: 1000)
         let view = ZStack {
-            PaperBackground(paper: journal.paper)
-            ForEach(journal.elements.sorted(by: { $0.z < $1.z })) { el in
+            PaperBackground(paper: journal.pages[pageIndex].paper)
+            ForEach(journal.pages[pageIndex].elements.sorted(by: { $0.z < $1.z })) { el in
                 ElementContent(el: el).scaleEffect(el.scale * 1.9).rotationEffect(.degrees(el.rotation))
                     .position(x: el.x * size.width, y: el.y * size.height)
             }
             Canvas { ctx, s in
-                for stroke in journal.strokes where stroke.points.count > 1 {
+                for stroke in journal.pages[pageIndex].strokes where stroke.points.count > 1 {
                     var path = Path()
                     path.move(to: CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height))
                     for pt in stroke.points.dropFirst() {
                         path.addLine(to: CGPoint(x: pt.x * s.width, y: pt.y * s.height))
                     }
                     let hl = stroke.highlighter ?? false
-                    let color: Color = stroke.eraser ? journal.paper.base
+                    let color: Color = stroke.eraser ? journal.pages[pageIndex].paper.base
                         : Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
                     let w = stroke.eraser ? 44 : (hl ? max(stroke.width * 8, 28) : stroke.width * 2)
                     ctx.stroke(path, with: .color(color),

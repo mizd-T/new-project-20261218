@@ -4,7 +4,7 @@ import SwiftUI
 struct VintageJournalApp: App {
     @StateObject private var store = Store()
     var body: some Scene {
-        WindowGroup { ContentView().environmentObject(store).tint(Theme.primary) }
+        WindowGroup { ContentView().environmentObject(store).tint(Theme.primary).preferredColorScheme(store.darkMode ? .dark : .light) }
     }
 }
 
@@ -108,6 +108,7 @@ struct HomeView: View {
     @State private var newName = ""
     @State private var renaming: Journal?
     @State private var renameText = ""
+    @State private var coverEditing: Journal?
     var dateText: String {
         let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 EEEE"
         return f.string(from: Date())
@@ -118,10 +119,26 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     Header(title: "贴贴手账", sub: dateText + " · 记录今天的小事", icon: "book.closed.fill")
                     moodCard.appearIn(1)
-                    SectionTitle(title: "我的手账本", trailing: "\(store.journals.count) 本")
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                        ForEach(Array(store.journals.enumerated()), id: \.element.id) { idx, j in
-                            journalCard(j, idx: idx).appearIn(idx + 2).scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.75).scaleEffect(phase.isIdentity ? 1 : 0.97) }
+                    HStack {
+                        SectionTitle(title: "我的手账本", trailing: "\(store.journals.count) 本")
+                        Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { store.homeListLayout.toggle() } } label: {
+                            Image(systemName: store.homeListLayout ? "square.grid.2x2.fill" : "list.bullet")
+                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.primary)
+                                .frame(width: 36, height: 36).background(Theme.primarySoft).clipShape(Circle())
+                        }
+                        .accessibilityLabel(store.homeListLayout ? "切换网格" : "切换列表")
+                    }
+                    if store.homeListLayout {
+                        VStack(spacing: 12) {
+                            ForEach(Array(store.journals.enumerated()), id: \.element.id) { idx, j in
+                                journalRow(j, idx: idx).appearIn(idx + 2)
+                            }
+                        }
+                    } else {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                            ForEach(Array(store.journals.enumerated()), id: \.element.id) { idx, j in
+                                journalCard(j, idx: idx).appearIn(idx + 2).scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.75).scaleEffect(phase.isIdentity ? 1 : 0.97) }
+                            }
                         }
                     }
                     Button { newName = ""; showNew = true } label: {
@@ -144,10 +161,15 @@ struct HomeView: View {
                     let covers = ["flower", "heart", "star", "cloud", "sun", "cat"]
                     j.coverEmoji = covers[store.journals.count % covers.count]
                     j.coverIdx = store.journals.count % 7
-                    j.paper = [.plain, .lined, .pink, .grid, .dots][store.journals.count % 5]
+                    var pg = JournalPage()
+                    pg.paper = [.plain, .lined, .pink, .grid, .dots][store.journals.count % 5]
+                    j.pages = [pg, JournalPage()]
+                    j.coverPattern = store.journals.count % 5
+                    j.coverTitleStyle = 0
                     store.add(j)
                 }
             }
+            .sheet(item: $coverEditing) { j in CoverEditSheet(journal: store.binding(for: j.id)) }
             .alert("重命名", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("本子名", text: $renameText)
                 Button("取消", role: .cancel) { renaming = nil }
@@ -184,17 +206,15 @@ struct HomeView: View {
         .padding(16).cardStyle(radius: 20)
     }
     func journalCard(_ j: Journal, idx: Int) -> some View {
-        NavigationLink { EditorView(journal: store.binding(for: j.id)) } label: {
+        NavigationLink { JournalPreviewView(journal: store.binding(for: j.id)) } label: {
             VStack(alignment: .leading, spacing: 10) {
-                JournalPagePreview(paper: j.paper, title: j.title,
-                                   lines: [j.title, "今天发生了什么", "贴一张照片", "写一句心情"],
-                                   sticker: j.coverEmoji ?? "heart", colorIdx: j.coverIdx ?? idx)
+                CoverView(journal: j)
                     .aspectRatio(0.82, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
                 Text(j.title).font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.ink).lineLimit(1)
-                Text("\(j.elements.count) 个元素 · \(j.updated.formatted(date: .abbreviated, time: .shortened))")
+                Text("共 \(j.pages.count) 页 · \(j.updated.formatted(date: .abbreviated, time: .shortened))")
                     .font(.system(size: 11)).foregroundStyle(Theme.sub).lineLimit(1)
             }
             .padding(12).cardStyle(radius: 20)
@@ -202,6 +222,36 @@ struct HomeView: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button { renaming = j; renameText = j.title } label: { Label("重命名", systemImage: "pencil") }
+            Button { coverEditing = j } label: { Label("自定义封面", systemImage: "paintpalette.fill") }
+            Button(role: .destructive) { store.delete(j.id) } label: { Label("删除", systemImage: "trash") }
+        }
+    }
+}
+
+extension HomeView {
+    func journalRow(_ j: Journal, idx: Int) -> some View {
+        NavigationLink { JournalPreviewView(journal: store.binding(for: j.id)) } label: {
+            HStack(spacing: 14) {
+                CoverView(journal: j)
+                    .frame(width: 64, height: 78)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(j.title).font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.ink).lineLimit(1)
+                    Text("共 \(j.pages.count) 页").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.primary)
+                    Text(j.updated.formatted(date: .abbreviated, time: .shortened))
+                        .font(.system(size: 11)).foregroundStyle(Theme.sub)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.line)
+            }
+            .padding(12).cardStyle(radius: 20)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button { renaming = j; renameText = j.title } label: { Label("重命名", systemImage: "pencil") }
+            Button { coverEditing = j } label: { Label("自定义封面", systemImage: "paintpalette.fill") }
             Button(role: .destructive) { store.delete(j.id) } label: { Label("删除", systemImage: "trash") }
         }
     }
@@ -239,7 +289,7 @@ struct TemplatesView: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .padding(.horizontal, 14).frame(height: 36)
                                     .foregroundStyle(category == c ? .white : Theme.ink)
-                                    .background { if category == c { Capsule().fill(Theme.primary).matchedGeometryEffect(id: "chip", in: chipNS) } else { Capsule().fill(Color.white) } }
+                                    .background { if category == c { Capsule().fill(Theme.primary).matchedGeometryEffect(id: "chip", in: chipNS) } else { Capsule().fill(Theme.card) } }
                                     .clipShape(Capsule())
                                     .overlay(Capsule().stroke(category == c ? Theme.primary : Theme.line, lineWidth: 1))
                                     .scaleEffect(category == c ? 1.04 : 1)
@@ -263,7 +313,7 @@ struct TemplatesView: View {
             .background(Theme.cream.ignoresSafeArea())
             .navigationBarHidden(true)
             .animation(.easeInOut(duration: 0.25), value: category)
-            .navigationDestination(item: $applied) { j in EditorView(journal: store.binding(for: j.id)) }
+            .navigationDestination(item: $applied) { j in JournalPreviewView(journal: store.binding(for: j.id)) }
         }
     }
     func templateCard(_ t: TemplateItem) -> some View {
@@ -283,8 +333,7 @@ struct TemplatesView: View {
                     .overlay(Capsule().stroke(t.free ? Theme.sage.opacity(0.5) : Theme.line, lineWidth: 1))
                     .clipShape(Capsule())
             }
-            Text(t.desc).font(.system(size: 12)).foregroundStyle(Theme.sub).lineLimit(1)
-            Text("\(t.category) · \(t.users) 人在用").font(.system(size: 11)).foregroundStyle(Theme.sub.opacity(0.85))
+            Text("\(t.category) · \(t.users) 人在用").font(.system(size: 11)).foregroundStyle(Theme.sub)
             Button { applied = store.applyTemplate(t) } label: {
                 Label("套用这个模板", systemImage: "wand.and.stars")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
@@ -302,6 +351,7 @@ struct CheckinView: View {
     @State private var showAdd = false
     @State private var habitName = ""
     @State private var habitIcon = "star.fill"
+    @State private var showIcons = false
     let habitIcons = ["star.fill", "drop.fill", "figure.run", "book.fill", "moon.fill",
                       "leaf.fill", "dumbbell.fill", "music.note", "pencil", "sun.max.fill"]
     var monthDays: [Date?] {
@@ -387,7 +437,15 @@ struct CheckinView: View {
                         .background(Theme.primarySoft).clipShape(Capsule())
                 }
             }
-            Text("新习惯图标").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.sub)
+            Button { withAnimation(.easeInOut(duration: 0.25)) { showIcons.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: habitIcon).foregroundStyle(Theme.primary)
+                    Text("新习惯图标").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.sub)
+                    Image(systemName: showIcons ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.sub)
+                }
+            }
+            if showIcons {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(habitIcons, id: \.self) { icon in
@@ -401,6 +459,7 @@ struct CheckinView: View {
                         }
                     }
                 }
+            }
             }
             ForEach(Array(store.habits.enumerated()), id: \.element.id) { idx, h in habitRow(h, idx: idx) }
             if store.habits.isEmpty {
@@ -470,14 +529,8 @@ struct DiscoverView: View {
                 .aspectRatio(1.35, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
-            HStack(spacing: 8) {
-                Text(p.tag).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.primary)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Theme.primarySoft).clipShape(Capsule())
-                Spacer()
-            }
             Text(p.title).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
-            Text(p.body).font(.system(size: 14)).foregroundStyle(Theme.sub).lineSpacing(4)
+            Text(p.body).font(.system(size: 14)).foregroundStyle(Theme.sub).lineSpacing(4).lineLimit(2)
             Divider().overlay(Theme.line)
             HStack(spacing: 20) {
                 HStack(spacing: 8) {
@@ -536,7 +589,7 @@ struct ProfileView: View {
                     }
                     .padding(16).cardStyle(radius: 20)
                     SectionTitle(title: "我的记录")
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                         statCard("book.closed.fill", "手账本", "\(store.journals.count) 本")
                         statCard("face.smiling.fill", "心情记录", "\(store.moods.count) 天")
                         statCard("flame.fill", "最长连续打卡", "\(bestStreak) 天")
@@ -544,6 +597,41 @@ struct ProfileView: View {
                         statCard("heart.fill", "点赞", "\(store.liked.count) 篇")
                         statCard("checkmark.circle.fill", "习惯", "\(store.habits.count) 个")
                     }
+                    SectionTitle(title: "个性化")
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("主题色 · \(Theme.themeNames[abs(store.themeIdx) % Theme.themeNames.count])")
+                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(Array(Theme.themeColors.enumerated()), id: \.offset) { idx, c in
+                                        Button { withAnimation { store.themeIdx = idx } } label: {
+                                            Circle().fill(c).frame(width: 38, height: 38)
+                                                .overlay(Circle().stroke(Theme.ink.opacity(store.themeIdx == idx ? 0.55 : 0), lineWidth: 2.5))
+                                                .scaleEffect(store.themeIdx == idx ? 1.12 : 1)
+                                        }
+                                        .accessibilityLabel(Theme.themeNames[idx])
+                                    }
+                                }.padding(.vertical, 2)
+                            }
+                        }
+                        Divider().overlay(Theme.line)
+                        Toggle(isOn: $store.darkMode) {
+                            Label("深色模式", systemImage: "moon.fill")
+                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                        }.tint(Theme.primary)
+                        Divider().overlay(Theme.line)
+                        HStack {
+                            Label("首页布局", systemImage: "square.grid.2x2.fill")
+                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                            Spacer()
+                            Picker("首页布局", selection: $store.homeListLayout) {
+                                Text("网格").tag(false)
+                                Text("列表").tag(true)
+                            }.pickerStyle(.segmented).frame(width: 150)
+                        }
+                    }
+                    .padding(16).cardStyle(radius: 20)
                     VStack(spacing: 0) {
                         row("internaldrive.fill", "本地存储", "已保存在本机")
                         Divider().overlay(Theme.line).padding(.leading, 52)
@@ -551,7 +639,7 @@ struct ProfileView: View {
                         Divider().overlay(Theme.line).padding(.leading, 52)
                         row("crown.fill", "会员", "敬请期待")
                         Divider().overlay(Theme.line).padding(.leading, 52)
-                        row("info.circle.fill", "关于贴贴手账", "v3.0")
+                        row("info.circle.fill", "关于贴贴手账", "v4.0")
                     }
                     .padding(.vertical, 6).cardStyle(radius: 20)
                 }
@@ -569,13 +657,13 @@ struct ProfileView: View {
     func statCard(_ icon: String, _ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.primary)
-                .frame(width: 40, height: 40).background(Theme.primarySoft)
+                .frame(width: 34, height: 34).background(Theme.primarySoft)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
-            Text(value).font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+            Text(value).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
             Text(title).font(.system(size: 12)).foregroundStyle(Theme.sub)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).cardStyle(radius: 20)
+        .padding(12).cardStyle(radius: 18)
     }
     func row(_ icon: String, _ title: String, _ value: String) -> some View {
         HStack(spacing: 12) {

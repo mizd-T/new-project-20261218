@@ -8,6 +8,9 @@ final class Store: ObservableObject {
     @Published var nickname: String = "小记录家" { didSet { saveMeta() } }
     @Published var moods: [String: String] = [:] { didSet { saveMeta() } }
     @Published var habits: [Habit] = [] { didSet { saveMeta() } }
+    @Published var themeIdx: Int = 0 { didSet { UserDefaults.standard.set(themeIdx, forKey: "themeIdx") } }
+    @Published var darkMode: Bool = false { didSet { UserDefaults.standard.set(darkMode, forKey: "darkMode") } }
+    @Published var homeListLayout: Bool = false { didSet { UserDefaults.standard.set(homeListLayout, forKey: "homeListLayout") } }
     private var loading = false
     private var fileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("journals.json")
@@ -21,6 +24,9 @@ final class Store: ObservableObject {
             journals = [Self.sample()]
         }
         let d = UserDefaults.standard
+        themeIdx = d.integer(forKey: "themeIdx")
+        darkMode = d.bool(forKey: "darkMode")
+        homeListLayout = d.bool(forKey: "homeListLayout")
         liked = Set(d.array(forKey: "liked") as? [Int] ?? [])
         faved = Set(d.array(forKey: "faved") as? [Int] ?? [])
         nickname = d.string(forKey: "nickname") ?? "小记录家"
@@ -40,6 +46,9 @@ final class Store: ObservableObject {
     private func saveMeta() {
         guard !loading else { return }
         let d = UserDefaults.standard
+        themeIdx = d.integer(forKey: "themeIdx")
+        darkMode = d.bool(forKey: "darkMode")
+        homeListLayout = d.bool(forKey: "homeListLayout")
         d.set(Array(liked), forKey: "liked"); d.set(Array(faved), forKey: "faved")
         d.set(nickname, forKey: "nickname"); d.set(moods, forKey: "moods")
         if let data = try? JSONEncoder().encode(habits) { d.set(data, forKey: "habits") }
@@ -69,14 +78,28 @@ final class Store: ObservableObject {
     }
     static func sample() -> Journal {
         var j = Journal(title: "我的快乐手账")
-        j.paper = .pink; j.coverEmoji = "flower"; j.coverIdx = 0
-        j.elements = [
+        j.coverEmoji = "flower"; j.coverIdx = 0; j.coverPattern = 2; j.coverTitleStyle = 0
+        var p1 = JournalPage(); p1.paper = .pink
+        p1.elements = [
             JournalElement(kind: .sticker, text: "rainbow", x: 0.82, y: 0.10, z: 1, fontSize: 52, colorIdx: 0),
             JournalElement(kind: .text, text: "今天超开心", x: 0.5, y: 0.20, z: 2, fontSize: 32, colorIdx: 0, fontStyle: 0),
-            JournalElement(kind: .text, text: "吃了小蛋糕\n拍了好多照片\n和朋友贴贴", x: 0.5, y: 0.45, z: 3, fontSize: 19, colorIdx: 8, fontStyle: 0),
-            JournalElement(kind: .sticker, text: "star", x: 0.16, y: 0.68, rotation: -12, z: 4, fontSize: 42, colorIdx: 2),
+            JournalElement(kind: .text, text: "吃了小蛋糕\n拍了好多照片\n和朋友贴贴", x: 0.5, y: 0.45, z: 3, fontSize: 19, colorIdx: 11, fontStyle: 0),
+            JournalElement(kind: .sticker, text: "star", x: 0.16, y: 0.68, rotation: -12, z: 4, fontSize: 42, colorIdx: 3),
             JournalElement(kind: .note, text: "明天也要元气满满", x: 0.55, y: 0.82, rotation: -2, z: 5, fontSize: 16, colorIdx: 0)
         ]
+        var p2 = JournalPage(); p2.paper = .lined
+        p2.elements = [
+            JournalElement(kind: .text, text: "第二页", x: 0.5, y: 0.16, z: 1, fontSize: 28, colorIdx: 5, fontStyle: 0),
+            JournalElement(kind: .text, text: "一本手账有很多页\n左右滑动就能翻页\n点编辑继续往下写", x: 0.5, y: 0.42, z: 2, fontSize: 19, colorIdx: 11, fontStyle: 0),
+            JournalElement(kind: .sticker, text: "cloud", x: 0.78, y: 0.72, z: 3, fontSize: 54, colorIdx: 5)
+        ]
+        var p3 = JournalPage(); p3.paper = .dots
+        p3.elements = [
+            JournalElement(kind: .text, text: "愿望清单", x: 0.5, y: 0.18, z: 1, fontSize: 28, colorIdx: 6, fontStyle: 0),
+            JournalElement(kind: .note, text: "去海边看日落", x: 0.5, y: 0.42, rotation: 2, z: 2, fontSize: 17, colorIdx: 4),
+            JournalElement(kind: .sticker, text: "sun", x: 0.2, y: 0.72, z: 3, fontSize: 50, colorIdx: 3)
+        ]
+        j.pages = [p1, p2, p3]
         return j
     }
     static let templates: [TemplateItem] = [
@@ -101,7 +124,7 @@ final class Store: ObservableObject {
     ]
     func applyTemplate(_ t: TemplateItem) -> Journal {
         var j = Journal(title: t.name)
-        j.paper = t.paper; j.coverEmoji = t.emoji; j.coverIdx = t.colorIdx
+        j.coverEmoji = t.emoji; j.coverIdx = t.colorIdx; j.coverPattern = 1; j.coverTitleStyle = 0
         var els: [JournalElement] = [
             JournalElement(kind: .sticker, text: t.emoji, x: 0.84, y: 0.09, rotation: 8, z: 1, fontSize: 46, colorIdx: t.colorIdx),
             JournalElement(kind: .sticker, text: "sparkle", x: 0.14, y: 0.14, z: 1, fontSize: 32, colorIdx: 2)
@@ -109,9 +132,11 @@ final class Store: ObservableObject {
         for (i, line) in t.lines.enumerated() {
             els.append(JournalElement(kind: .text, text: line, x: 0.5, y: 0.24 + Double(i) * 0.16,
                                       z: i + 2, fontSize: i == 0 ? 30 : 19,
-                                      colorIdx: i == 0 ? t.colorIdx : 8, fontStyle: 0))
+                                      colorIdx: i == 0 ? t.colorIdx : 11, fontStyle: 0))
         }
-        j.elements = els
+        var pg = JournalPage(); pg.paper = t.paper; pg.elements = els
+        var blank = JournalPage(); blank.paper = t.paper
+        j.pages = [pg, blank]
         add(j)
         return j
     }

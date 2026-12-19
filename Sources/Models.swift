@@ -4,6 +4,7 @@ enum PaperKind: String, Codable, CaseIterable, Identifiable, Hashable {
     case lined = "横线纸", grid = "格子纸", kraft = "牛皮纸", plain = "奶油纸"
     case pink = "樱花粉", sky = "天空蓝", lemon = "柠檬黄", mint = "薄荷绿"
     case dots = "波点纸", stars = "星星纸", hearts = "爱心纸", lilac = "香芋紫"
+    case peach = "蜜桃橘", wave = "波浪纸", confetti = "彩屑纸", check = "棋盘纸"
     var id: String { rawValue }
     var base: Color {
         switch self {
@@ -13,6 +14,8 @@ enum PaperKind: String, Codable, CaseIterable, Identifiable, Hashable {
         case .lemon, .stars: return Color(red: 0.99, green: 0.97, blue: 0.90)
         case .mint: return Color(red: 0.93, green: 0.97, blue: 0.94)
         case .lilac: return Color(red: 0.96, green: 0.94, blue: 0.98)
+        case .peach, .wave, .confetti: return Color(red: 0.99, green: 0.95, blue: 0.91)
+        case .check: return Color(red: 0.97, green: 0.96, blue: 0.93)
         case .dots: return Color(red: 0.99, green: 0.95, blue: 0.92)
         default: return Color(red: 0.99, green: 0.97, blue: 0.94)
         }
@@ -55,17 +58,67 @@ struct Stroke: Identifiable, Codable, Equatable, Hashable {
     var highlighter: Bool? = nil
 }
 
+struct JournalPage: Identifiable, Codable, Equatable, Hashable {
+    var id = UUID()
+    var paper: PaperKind = .plain
+    var elements: [JournalElement] = []
+    var strokes: [Stroke] = []
+}
+
 struct Journal: Identifiable, Codable, Equatable, Hashable {
     var id = UUID()
     var title: String
     var created = Date()
     var updated = Date()
-    var paper: PaperKind = .plain
-    var elements: [JournalElement] = []
-    var strokes: [Stroke] = []
-    var page: Int = 1
+    var pages: [JournalPage] = [JournalPage()]
     var coverEmoji: String? = nil
     var coverIdx: Int? = nil
+    var coverPattern: Int? = nil
+    var coverTitleStyle: Int? = nil
+
+    init(id: UUID = UUID(), title: String, created: Date = Date(), updated: Date = Date(),
+         pages: [JournalPage] = [JournalPage()], coverEmoji: String? = nil, coverIdx: Int? = nil,
+         coverPattern: Int? = nil, coverTitleStyle: Int? = nil) {
+        self.id = id; self.title = title; self.created = created; self.updated = updated
+        self.pages = pages.isEmpty ? [JournalPage()] : pages
+        self.coverEmoji = coverEmoji; self.coverIdx = coverIdx
+        self.coverPattern = coverPattern; self.coverTitleStyle = coverTitleStyle
+    }
+    enum CodingKeys: String, CodingKey {
+        case id, title, created, updated, pages, coverEmoji, coverIdx, coverPattern, coverTitleStyle
+        case paper, elements, strokes, page
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "手账"
+        created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? Date()
+        coverEmoji = try c.decodeIfPresent(String.self, forKey: .coverEmoji)
+        coverIdx = try c.decodeIfPresent(Int.self, forKey: .coverIdx)
+        coverPattern = try c.decodeIfPresent(Int.self, forKey: .coverPattern)
+        coverTitleStyle = try c.decodeIfPresent(Int.self, forKey: .coverTitleStyle)
+        if let ps = try c.decodeIfPresent([JournalPage].self, forKey: .pages), !ps.isEmpty {
+            pages = ps
+        } else {
+            // 旧版单页数据迁移：一本一页 -> 一本多页的第一页
+            var pg = JournalPage()
+            pg.paper = try c.decodeIfPresent(PaperKind.self, forKey: .paper) ?? .plain
+            pg.elements = try c.decodeIfPresent([JournalElement].self, forKey: .elements) ?? []
+            pg.strokes = try c.decodeIfPresent([Stroke].self, forKey: .strokes) ?? []
+            pages = [pg]
+        }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(title, forKey: .title)
+        try c.encode(created, forKey: .created); try c.encode(updated, forKey: .updated)
+        try c.encode(pages, forKey: .pages)
+        try c.encodeIfPresent(coverEmoji, forKey: .coverEmoji)
+        try c.encodeIfPresent(coverIdx, forKey: .coverIdx)
+        try c.encodeIfPresent(coverPattern, forKey: .coverPattern)
+        try c.encodeIfPresent(coverTitleStyle, forKey: .coverTitleStyle)
+    }
 }
 
 struct Habit: Identifiable, Codable, Equatable {
@@ -106,13 +159,23 @@ struct DiscoverPost: Identifiable {
 }
 
 enum Theme {
-    static let cream = Color(red: 0.98, green: 0.965, blue: 0.94)
-    static let ink = Color(red: 0.18, green: 0.16, blue: 0.20)
-    static let sub = Color(red: 0.48, green: 0.46, blue: 0.50)
-    static let line = Color(red: 0.90, green: 0.87, blue: 0.84)
-    static let primary = Color(red: 0.87, green: 0.38, blue: 0.46)
-    static let primarySoft = Color(red: 0.99, green: 0.92, blue: 0.92)
-    static let pink = primary
+    static var dark: Bool { UserDefaults.standard.bool(forKey: "darkMode") }
+    static let themeColors: [Color] = [
+        Color(red: 0.87, green: 0.38, blue: 0.46), Color(red: 0.42, green: 0.58, blue: 0.72),
+        Color(red: 0.45, green: 0.62, blue: 0.52), Color(red: 0.58, green: 0.52, blue: 0.72),
+        Color(red: 0.80, green: 0.48, blue: 0.36), Color(red: 0.36, green: 0.62, blue: 0.62),
+        Color(red: 0.82, green: 0.64, blue: 0.32), Color(red: 0.30, green: 0.32, blue: 0.38)
+    ]
+    static let themeNames = ["莓果粉", "雾霾蓝", "鼠尾草", "香芋紫", "陶土橘", "湖水青", "芥末黄", "石墨灰"]
+    static var themeIdx: Int { UserDefaults.standard.integer(forKey: "themeIdx") }
+    static var primary: Color { themeColors[abs(themeIdx) % themeColors.count] }
+    static var primarySoft: Color { primary.opacity(dark ? 0.28 : 0.14) }
+    static var cream: Color { dark ? Color(red: 0.13, green: 0.12, blue: 0.14) : Color(red: 0.98, green: 0.965, blue: 0.94) }
+    static var card: Color { dark ? Color(red: 0.19, green: 0.18, blue: 0.21) : Color.white }
+    static var ink: Color { dark ? Color(red: 0.93, green: 0.91, blue: 0.89) : Color(red: 0.18, green: 0.16, blue: 0.20) }
+    static var sub: Color { dark ? Color(red: 0.68, green: 0.66, blue: 0.70) : Color(red: 0.48, green: 0.46, blue: 0.50) }
+    static var line: Color { dark ? Color(red: 0.32, green: 0.31, blue: 0.35) : Color(red: 0.90, green: 0.87, blue: 0.84) }
+    static let pink = Color(red: 0.87, green: 0.38, blue: 0.46)
     static let sage = Color(red: 0.45, green: 0.62, blue: 0.52)
     static let dustyBlue = Color(red: 0.42, green: 0.58, blue: 0.72)
     static let mustard = Color(red: 0.82, green: 0.64, blue: 0.32)
@@ -124,12 +187,16 @@ enum Theme {
     static let green = sage
     static let purple = lavender
     static let orange = terracotta
-    static let palette: [Color] = [primary, terracotta, mustard, sage, dustyBlue, lavender, teal,
-                                   Color(red: 0.55, green: 0.48, blue: 0.52), ink]
+    static var palette: [Color] {
+        [primary, pink, terracotta, mustard, sage, dustyBlue, lavender, teal,
+         Color(red: 0.92, green: 0.55, blue: 0.62), Color(red: 0.38, green: 0.44, blue: 0.78),
+         Color(red: 0.55, green: 0.48, blue: 0.52), Color(red: 0.18, green: 0.16, blue: 0.20)]
+    }
     static let soft: [Color] = [
         Color(red: 0.99, green: 0.93, blue: 0.92), Color(red: 0.97, green: 0.94, blue: 0.90),
         Color(red: 0.98, green: 0.96, blue: 0.89), Color(red: 0.93, green: 0.96, blue: 0.93),
-        Color(red: 0.92, green: 0.95, blue: 0.98), Color(red: 0.95, green: 0.93, blue: 0.97)
+        Color(red: 0.92, green: 0.95, blue: 0.98), Color(red: 0.95, green: 0.93, blue: 0.97),
+        Color(red: 0.99, green: 0.95, blue: 0.91), Color(red: 0.93, green: 0.97, blue: 0.96)
     ]
     static func color(_ idx: Int?) -> Color { palette[abs(idx ?? 0) % palette.count] }
     static func softColor(_ idx: Int) -> Color { soft[abs(idx) % soft.count] }
@@ -137,7 +204,7 @@ enum Theme {
 
 extension View {
     func cardStyle(radius: CGFloat = 20) -> some View {
-        self.background(Color.white)
+        self.background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).stroke(Theme.line, lineWidth: 1))
             .shadow(color: Color.black.opacity(0.04), radius: 8, y: 2)
@@ -153,11 +220,13 @@ func styledFont(_ size: CGFloat, style: Int?) -> Font {
     case 1: return .system(size: size, weight: .bold, design: .serif)
     case 2: return .system(size: size, weight: .semibold, design: .monospaced)
     case 3: return .custom("SnellRoundhand-Bold", size: size)
+    case 4: return .custom("Georgia-Bold", size: size)
+    case 5: return .system(size: size, weight: .heavy, design: .default)
     default: return .system(size: size, weight: .bold, design: .rounded)
     }
 }
 
-let fontStyleNames = ["圆体", "衬线", "打字机", "手写体"]
+let fontStyleNames = ["圆体", "衬线", "打字机", "手写体", "杂志体", "粗黑体"]
 
 // MARK: - 自绘贴纸图形（不用 emoji）
 struct HeartShape: Shape {
@@ -349,7 +418,7 @@ struct MoodFace: View {
     var selected: Bool = false
     var body: some View {
         ZStack {
-            Circle().fill(selected ? Theme.primarySoft : Color.white)
+            Circle().fill(selected ? Theme.primarySoft : Theme.card)
                 .overlay(Circle().stroke(selected ? Theme.primary : Theme.line, lineWidth: selected ? 2 : 1))
             Circle().fill(Theme.ink).frame(width: size * 0.09, height: size * 0.09)
                 .offset(x: -size * 0.16, y: -size * 0.10)
