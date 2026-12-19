@@ -233,6 +233,19 @@ struct EditorView: View {
         snapshot(); var e = el; e.z = (journal.pages[pageIndex].elements.map(\.z).max() ?? 0) + 1
         journal.pages[pageIndex].elements.append(e); selected = e.id
     }
+    func elementBinding(_ id: UUID) -> Binding<JournalElement> {
+        let jb = $journal
+        let pi = min(pageIndex, journal.pages.count - 1)
+        return Binding(
+            get: { jb.wrappedValue.pages[pi].elements.first(where: { $0.id == id }) ?? JournalElement(kind: .text) },
+            set: { new in
+                var j = jb.wrappedValue
+                if let i = j.pages[pi].elements.firstIndex(where: { $0.id == id }) {
+                    j.pages[pi].elements[i] = new
+                    jb.wrappedValue = j
+                }
+            })
+    }
     var selectedIndex: Int? { journal.pages[pageIndex].elements.firstIndex(where: { $0.id == selected }) }
     func clampPage() {
         if journal.pages.isEmpty { journal.pages = [JournalPage()] }
@@ -309,9 +322,8 @@ struct EditorView: View {
         ZStack {
             PaperBackground(paper: journal.pages[pageIndex].paper).zIndex(0)
             strokesCanvas(size: size).zIndex(1)
-            ForEach(Binding(get: { journal.pages[min(pageIndex, journal.pages.count - 1)].elements },
-                                set: { journal.pages[min(pageIndex, journal.pages.count - 1)].elements = $0 })) { $el in
-                DraggableElement(el: $el, canvas: size, selected: selected == el.id) { selected = el.id }
+            ForEach(journal.pages[min(pageIndex, journal.pages.count - 1)].elements) { el in
+                DraggableElement(el: elementBinding(el.id), canvas: size, selected: selected == el.id) { selected = el.id }
                     .zIndex(10 + Double(max(0, el.z)))
             }
         }
