@@ -206,6 +206,7 @@ struct EditorView: View {
     @State private var pageIndex: Int = 0
     @State private var stickerColor: Int = 0
     @State private var confirmDeletePage = false
+    @State private var showPages = false
     @State private var pageDir = 1
     @State private var selected: UUID?
     @State private var brushMode = 0 // 0 off, 1 pen, 2 highlighter, 3 eraser
@@ -338,7 +339,7 @@ struct EditorView: View {
     var selectionBar: some View {
         if let i = selectedIndex {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
+                HStack(spacing: 4) {
                     if journal.pages[pageIndex].elements[i].kind == .sticker {
                         barButton("换色", "paintpalette.fill") {
                             snapshot()
@@ -373,23 +374,25 @@ struct EditorView: View {
                     barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
                     barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .background(Theme.card)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(Theme.card.opacity(0.96))
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.06), radius: 8, y: 3)
-                .padding(.horizontal, 14)
+                .shadow(color: Color.black.opacity(0.10), radius: 10, y: 4)
             }
-            .padding(.vertical, 6)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .fixedSize(horizontal: true, vertical: false)
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
         }
     }
 
     func barButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon).font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Theme.primary)
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(title == "删除" ? Theme.primary : Theme.ink)
+                .frame(width: 38, height: 38)
+                .background(Theme.cream).clipShape(Circle())
         }
+        .accessibilityLabel(title)
     }
 
     var toolBar: some View {
@@ -402,7 +405,7 @@ struct EditorView: View {
             tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed.fill", brushMode == 0 ? Theme.ink : Theme.primary) { showBrush = true }
             tool("背景", "paintpalette.fill", Theme.ink) { showPaper = true }
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 10).padding(.vertical, 5)
         .background(Theme.card)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         .shadow(color: Color.black.opacity(0.04), radius: 8, y: -2)
@@ -411,67 +414,78 @@ struct EditorView: View {
     func toolLabel(_ title: String, _ icon: String, _ color: Color) -> some View {
         let active = color == Theme.primary && title == "涂鸦中"
         return VStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(color)
-                .frame(width: 46, height: 30)
+            Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(color)
+                .frame(width: 44, height: 26)
                 .background(active ? Theme.primarySoft : Color.clear)
                 .clipShape(Capsule())
                 .scaleEffect(active ? 1.08 : 1)
                 .animation(.spring(response: 0.4, dampingFraction: 0.6), value: active)
-            Text(title).font(.system(size: 11, weight: .bold)).foregroundStyle(active ? Theme.primary : Theme.ink)
+            Text(title).font(.system(size: 10, weight: .bold)).foregroundStyle(active ? Theme.primary : Theme.ink)
         }.frame(maxWidth: .infinity)
     }
     func tool(_ title: String, _ icon: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) { toolLabel(title, icon, color) }
     }
 
-    var pageBar: some View {
-        HStack(spacing: 10) {
-            Button { if pageIndex > 0 { withAnimation { pageIndex -= 1 }; selected = nil } } label: {
-                Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold))
-            }.disabled(pageIndex == 0)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+    var brushPill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: brushMode == 3 ? "eraser.fill" : (brushMode == 2 ? "highlighter" : "pencil.tip"))
+            Text(brushMode == 3 ? "橡皮中" : (brushMode == 2 ? "荧光笔中" : "涂鸦中"))
+                .font(.system(size: 12, weight: .bold))
+            Button("完成") { withAnimation { brushMode = 0 } }
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                .padding(.horizontal, 10).frame(height: 24)
+                .background(Theme.primary).clipShape(Capsule())
+        }
+        .foregroundStyle(Theme.primary)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Theme.card.opacity(0.96)).clipShape(Capsule())
+        .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
+        .transition(.scale(scale: 0.85).combined(with: .opacity))
+    }
+
+    var pagesSheet: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 16) {
                     ForEach(Array(journal.pages.enumerated()), id: \.element.id) { idx, pg in
-                        Button { withAnimation { pageIndex = idx }; selected = nil } label: {
-                            VStack(spacing: 2) {
+                        Button { pageDir = idx >= pageIndex ? 1 : -1; withAnimation { pageIndex = idx }; selected = nil; showPages = false } label: {
+                            VStack(spacing: 5) {
                                 PaperBackground(paper: pg.paper)
-                                    .frame(width: 34, height: 45)
-                                    .clipShape(RoundedRectangle(cornerRadius: 7))
-                                    .overlay(RoundedRectangle(cornerRadius: 7)
+                                    .aspectRatio(0.75, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10)
                                         .stroke(idx == pageIndex ? Theme.primary : Theme.line,
                                                 lineWidth: idx == pageIndex ? 2.5 : 1))
-                                    .scaleEffect(idx == pageIndex ? 1.08 : 1)
-                                    .animation(.spring(response: 0.4, dampingFraction: 0.65), value: pageIndex)
-                                Text("\(idx + 1)").font(.system(size: 10, weight: .bold))
+                                Text("第 \(idx + 1) 页").font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(idx == pageIndex ? Theme.primary : Theme.sub)
                             }
                         }
                     }
-                    Button { addPage() } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: "plus").font(.system(size: 16, weight: .bold))
+                    Button { addPage(); showPages = false } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: "plus").font(.system(size: 20, weight: .bold))
                                 .foregroundStyle(Theme.primary)
-                                .frame(width: 34, height: 45)
+                                .frame(maxWidth: .infinity).aspectRatio(0.75, contentMode: .fit)
                                 .background(Theme.primarySoft)
-                                .clipShape(RoundedRectangle(cornerRadius: 7))
-                            Text("加页").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            Text("加一页").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.primary)
                         }
                     }
-                }.padding(.horizontal, 2)
+                }
+                .padding(20)
+                if journal.pages.count > 1 {
+                    Button(role: .destructive) { showPages = false; confirmDeletePage = true } label: {
+                        Label("删除当前页", systemImage: "trash")
+                            .font(.system(size: 14, weight: .bold))
+                    }.padding(.bottom, 20)
+                }
             }
-            Text("第 \(pageIndex + 1)/\(journal.pages.count) 页")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.sub)
-                .fixedSize()
-            Button { confirmDeletePage = true } label: {
-                Image(systemName: "trash").font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(journal.pages.count > 1 ? Theme.primary : Theme.line)
-            }.disabled(journal.pages.count <= 1)
-            Button { if pageIndex < journal.pages.count - 1 { withAnimation { pageIndex += 1 }; selected = nil } } label: {
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
-            }.disabled(pageIndex >= journal.pages.count - 1)
+            .background(Theme.cream)
+            .navigationTitle("全部页面").navigationBarTitleDisplayMode(.inline)
         }
-        .padding(.horizontal, 14).padding(.vertical, 6)
-        .foregroundStyle(Theme.ink)
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 
     var body: some View {
@@ -485,27 +499,19 @@ struct EditorView: View {
                         removal: .move(edge: pageDir > 0 ? .leading : .trailing).combined(with: .opacity)))
             }
             .animation(.spring(response: 0.52, dampingFraction: 0.86), value: pageIndex)
-            if brushMode != 0 {
-                HStack(spacing: 6) {
-                    Image(systemName: brushMode == 3 ? "eraser.fill" : (brushMode == 2 ? "highlighter" : "pencil.tip"))
-                    Text(brushMode == 3 ? "橡皮中" : (brushMode == 2 ? "荧光笔中" : "涂鸦中"))
-                        .font(.system(size: 12, weight: .bold))
-                    Button("完成") { withAnimation { brushMode = 0 } }
-                        .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 10).frame(height: 24)
-                        .background(Theme.primary).clipShape(Capsule())
-                }
-                .foregroundStyle(Theme.primary)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Theme.primarySoft).clipShape(Capsule())
-                .transition(.scale(scale: 0.8).combined(with: .opacity))
-            }
-            pageBar
-            selectionBar.animation(.spring(response: 0.45, dampingFraction: 0.82), value: selected)
-            .animation(.spring(response: 0.45, dampingFraction: 0.7), value: brushMode)
             toolBar
         }
         .background(Theme.cream.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if brushMode != 0 { brushPill }
+                selectionBar
+            }
+            .padding(.bottom, 72)
+            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: selected)
+            .animation(.spring(response: 0.45, dampingFraction: 0.7), value: brushMode)
+        }
+        .toolbar(.hidden, for: .tabBar)
         .onAppear { pageIndex = initialPage; clampPage() }
         .onChange(of: journal.pages.count) { _, _ in clampPage() }
         .alert("删除这一页？", isPresented: $confirmDeletePage) {
@@ -516,11 +522,23 @@ struct EditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(journal.title).font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.ink).lineLimit(1)
-                    Text("第 \(pageIndex + 1) / \(journal.pages.count) 页")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.sub)
+                HStack(spacing: 2) {
+                    Button { if pageIndex > 0 { pageDir = -1; withAnimation { pageIndex -= 1 }; selected = nil } } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
+                            .frame(width: 28, height: 36)
+                    }.disabled(pageIndex == 0)
+                    Button { showPages = true } label: {
+                        VStack(spacing: 1) {
+                            Text(journal.title).font(.system(size: 15, weight: .bold, design: .rounded))
+                                .foregroundStyle(Theme.ink).lineLimit(1)
+                            Text("第 \(pageIndex + 1) / \(journal.pages.count) 页")
+                                .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.sub)
+                        }
+                    }
+                    Button { if pageIndex < journal.pages.count - 1 { pageDir = 1; withAnimation { pageIndex += 1 }; selected = nil } } label: {
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                            .frame(width: 28, height: 36)
+                    }.disabled(pageIndex >= journal.pages.count - 1)
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -535,6 +553,7 @@ struct EditorView: View {
                 }.accessibilityLabel("导出分享")
             }
         }
+        .sheet(isPresented: $showPages) { pagesSheet }
         .sheet(isPresented: $showText) { textSheet }
         .sheet(isPresented: $showStickers) { stickerSheet }
         .sheet(isPresented: $showPaper) { paperSheet }

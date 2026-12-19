@@ -203,6 +203,7 @@ struct JournalPreviewView: View {
     @Binding var journal: Journal
     @State private var pageIndex = 0
     @State private var showCoverEdit = false
+    @State private var showPages = false
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: $pageIndex) {
@@ -220,6 +221,7 @@ struct JournalPreviewView: View {
             bottomBar
         }
         .background(Theme.cream.ignoresSafeArea())
+        .toolbar(.hidden, for: .tabBar)
         .navigationTitle(journal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -235,43 +237,53 @@ struct JournalPreviewView: View {
         }
     }
     var bottomBar: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                Button { if pageIndex > 0 { withAnimation { pageIndex -= 1 } } } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold))
-                        .frame(width: 40, height: 40).background(Theme.card).clipShape(Circle())
-                        .overlay(Circle().stroke(Theme.line, lineWidth: 1))
-                }.disabled(pageIndex == 0)
+        HStack(spacing: 10) {
+            Button { if pageIndex > 0 { withAnimation { pageIndex -= 1 } } } label: {
+                Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold))
+                    .frame(width: 38, height: 38).background(Theme.card).clipShape(Circle())
+                    .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+            }.disabled(pageIndex == 0)
+            Button { showPages = true } label: {
                 Text("第 \(pageIndex + 1) / \(journal.pages.count) 页")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.sub)
-                Button { if pageIndex < journal.pages.count - 1 { withAnimation { pageIndex += 1 } } } label: {
-                    Image(systemName: "chevron.right").font(.system(size: 15, weight: .bold))
-                        .frame(width: 40, height: 40).background(Theme.card).clipShape(Circle())
-                        .overlay(Circle().stroke(Theme.line, lineWidth: 1))
-                }.disabled(pageIndex >= journal.pages.count - 1)
-                Spacer()
-                NavigationLink {
-                    EditorView(journal: $journal, initialPage: pageIndex)
-                } label: {
-                    Label("编辑这一页", systemImage: "pencil")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .padding(.horizontal, 18).frame(height: 44)
-                        .foregroundStyle(.white).background(Theme.primary)
-                        .clipShape(Capsule())
-                }
+                    .padding(.horizontal, 12).frame(height: 38)
+                    .background(Theme.card).clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+            Button { if pageIndex < journal.pages.count - 1 { withAnimation { pageIndex += 1 } } } label: {
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
+                    .frame(width: 38, height: 38).background(Theme.card).clipShape(Circle())
+                    .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+            }.disabled(pageIndex >= journal.pages.count - 1)
+            Spacer()
+            NavigationLink {
+                EditorView(journal: $journal, initialPage: pageIndex)
+            } label: {
+                Label("编辑这一页", systemImage: "pencil")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .padding(.horizontal, 18).frame(height: 44)
+                    .foregroundStyle(.white).background(Theme.primary)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .foregroundStyle(Theme.ink)
+        .sheet(isPresented: $showPages) { pagesSheet }
+    }
+    var pagesSheet: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 16) {
                     ForEach(Array(journal.pages.enumerated()), id: \.element.id) { idx, pg in
-                        Button { withAnimation { pageIndex = idx } } label: {
-                            VStack(spacing: 2) {
+                        Button { withAnimation { pageIndex = idx }; showPages = false } label: {
+                            VStack(spacing: 5) {
                                 PaperBackground(paper: pg.paper)
-                                    .frame(width: 38, height: 50)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .overlay(RoundedRectangle(cornerRadius: 8)
+                                    .aspectRatio(0.75, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10)
                                         .stroke(idx == pageIndex ? Theme.primary : Theme.line,
                                                 lineWidth: idx == pageIndex ? 2.5 : 1))
-                                Text("\(idx + 1)").font(.system(size: 10, weight: .bold))
+                                Text("第 \(idx + 1) 页").font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(idx == pageIndex ? Theme.primary : Theme.sub)
                             }
                         }
@@ -281,21 +293,23 @@ struct JournalPreviewView: View {
                         pg.paper = journal.pages[pageIndex].paper
                         journal.pages.append(pg)
                         withAnimation { pageIndex = journal.pages.count - 1 }
+                        showPages = false
                     } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: "plus").font(.system(size: 16, weight: .bold))
+                        VStack(spacing: 5) {
+                            Image(systemName: "plus").font(.system(size: 20, weight: .bold))
                                 .foregroundStyle(Theme.primary)
-                                .frame(width: 38, height: 50)
+                                .frame(maxWidth: .infinity).aspectRatio(0.75, contentMode: .fit)
                                 .background(Theme.primarySoft)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                            Text("加页").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            Text("加一页").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.primary)
                         }
                     }
                 }
-                .padding(.horizontal, 2)
+                .padding(20)
             }
+            .background(Theme.cream)
+            .navigationTitle("全部页面").navigationBarTitleDisplayMode(.inline)
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .foregroundStyle(Theme.ink)
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 }

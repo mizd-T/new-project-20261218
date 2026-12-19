@@ -19,7 +19,7 @@ final class Store: ObservableObject {
         loading = true
         if let data = try? Data(contentsOf: fileURL),
            let decoded = try? JSONDecoder().decode([Journal].self, from: data), !decoded.isEmpty {
-            journals = decoded
+            journals = decoded.map(Self.sanitized)
         } else {
             journals = [Self.sample()]
         }
@@ -75,6 +75,30 @@ final class Store: ObservableObject {
         } else {
             habits[i].doneDates.append(key)
         }
+    }
+    // 旧数据里文字带的 emoji 清掉，只留文字本身
+    static func sanitized(_ j: Journal) -> Journal {
+        var j = j
+        j.title = stripEmoji(j.title)
+        for pi in j.pages.indices {
+            for ei in j.pages[pi].elements.indices where [.text, .note, .stamp].contains(j.pages[pi].elements[ei].kind) {
+                j.pages[pi].elements[ei].text = stripEmoji(j.pages[pi].elements[ei].text)
+            }
+        }
+        return j
+    }
+    static func stripEmoji(_ text: String) -> String {
+        let kept = text.unicodeScalars.filter { sc in
+            !(sc.properties.isEmojiPresentation
+              || (0x1F000...0x1FAFF).contains(sc.value)
+              || (0x2600...0x27BF).contains(sc.value)
+              || sc.value == 0xFE0F || sc.value == 0x200D)
+        }
+        return String(String.UnicodeScalarView(kept))
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
     static func sample() -> Journal {
         var j = Journal(title: "我的快乐手账")
