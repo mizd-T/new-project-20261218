@@ -106,11 +106,14 @@ struct DraggableElement: View {
     let selected: Bool
     let onSelect: () -> Void
     @State private var drag = CGSize.zero
+    @State private var popped = false
     @State private var mag: CGFloat = 1
     @State private var rot: Angle = .zero
     var body: some View {
         ElementContent(el: el)
-            .scaleEffect(el.scale * mag)
+            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3))
+            .opacity(popped ? 1 : 0)
+            .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { popped = true } }
             .rotationEffect(.degrees(el.rotation) + rot)
             .padding(10)
             .overlay(selected ? RoundedRectangle(cornerRadius: 16)
@@ -431,7 +434,7 @@ struct EditorView: View {
                                             .frame(maxWidth: .infinity).frame(height: 56)
                                             .background(Theme.cream).clipShape(RoundedRectangle(cornerRadius: 16))
                                             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 1))
-                                    }
+                                    }.buttonStyle(PressableStyle())
                                 }
                             }
                         }

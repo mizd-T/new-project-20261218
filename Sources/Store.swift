@@ -73,9 +73,7 @@ final class Store: ObservableObject {
         j.elements = [
             JournalElement(kind: .sticker, text: "rainbow", x: 0.82, y: 0.10, z: 1, fontSize: 52, colorIdx: 0),
             JournalElement(kind: .text, text: "今天超开心", x: 0.5, y: 0.20, z: 2, fontSize: 32, colorIdx: 0, fontStyle: 0),
-            JournalElement(kind: .text, text: "吃了小蛋糕
-拍了好多照片
-和朋友贴贴", x: 0.5, y: 0.45, z: 3, fontSize: 19, colorIdx: 8, fontStyle: 0),
+            JournalElement(kind: .text, text: "吃了小蛋糕\n拍了好多照片\n和朋友贴贴", x: 0.5, y: 0.45, z: 3, fontSize: 19, colorIdx: 8, fontStyle: 0),
             JournalElement(kind: .sticker, text: "star", x: 0.16, y: 0.68, rotation: -12, z: 4, fontSize: 42, colorIdx: 2),
             JournalElement(kind: .note, text: "明天也要元气满满", x: 0.55, y: 0.82, rotation: -2, z: 5, fontSize: 16, colorIdx: 0)
         ]

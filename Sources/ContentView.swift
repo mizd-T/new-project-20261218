@@ -9,14 +9,16 @@ struct VintageJournalApp: App {
 }
 
 struct ContentView: View {
+    @State private var tab = 0
     var body: some View {
-        TabView {
-            HomeView().tabItem { Label("首页", systemImage: "house") }
-            TemplatesView().tabItem { Label("模板", systemImage: "square.grid.2x2") }
-            CheckinView().tabItem { Label("打卡", systemImage: "checkmark.circle") }
-            DiscoverView().tabItem { Label("发现", systemImage: "sparkles") }
-            ProfileView().tabItem { Label("我的", systemImage: "person.crop.circle") }
+        TabView(selection: $tab) {
+            HomeView().tag(0).tabItem { Label("首页", systemImage: "house") }
+            TemplatesView().tag(1).tabItem { Label("模板", systemImage: "square.grid.2x2") }
+            CheckinView().tag(2).tabItem { Label("打卡", systemImage: "checkmark.circle") }
+            DiscoverView().tag(3).tabItem { Label("发现", systemImage: "sparkles") }
+            ProfileView().tag(4).tabItem { Label("我的", systemImage: "person.crop.circle") }
         }
+        .animation(.easeInOut(duration: 0.25), value: tab)
     }
 }
 
@@ -115,11 +117,11 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Header(title: "贴贴手账", sub: dateText + " · 记录今天的小事", icon: "book.closed.fill")
-                    moodCard
+                    moodCard.appearIn(1)
                     SectionTitle(title: "我的手账本", trailing: "\(store.journals.count) 本")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         ForEach(Array(store.journals.enumerated()), id: \.element.id) { idx, j in
-                            journalCard(j, idx: idx)
+                            journalCard(j, idx: idx).appearIn(idx + 2)
                         }
                     }
                     Button { newName = ""; showNew = true } label: {
@@ -128,7 +130,7 @@ struct HomeView: View {
                             .frame(maxWidth: .infinity).frame(height: 52)
                             .foregroundStyle(.white).background(Theme.primary)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
-                    }
+                    }.buttonStyle(PressableStyle())
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
@@ -166,9 +168,11 @@ struct HomeView: View {
             }
             HStack(spacing: 4) {
                 ForEach(0..<8, id: \.self) { i in
-                    Button { store.setMood("\(i)") } label: {
+                    Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { store.setMood("\(i)") } } label: {
                         VStack(spacing: 5) {
                             MoodFace(index: i, size: 38, selected: store.moods[dayKey(Date())] == "\(i)")
+                                .scaleEffect(store.moods[dayKey(Date())] == "\(i)" ? 1.15 : 1)
+                                .animation(.spring(response: 0.4, dampingFraction: 0.55), value: store.moods[dayKey(Date())])
                             Text(moodLabels[i]).font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(store.moods[dayKey(Date())] == "\(i)" ? Theme.primary : Theme.sub)
                         }.frame(maxWidth: .infinity)
@@ -230,19 +234,21 @@ struct TemplatesView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(cats, id: \.self) { c in
-                                Button(c) { category = c }
+                                Button(c) { withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { category = c } }
                                     .font(.system(size: 13, weight: .semibold))
                                     .padding(.horizontal, 14).frame(height: 36)
                                     .foregroundStyle(category == c ? .white : Theme.ink)
                                     .background(category == c ? Theme.primary : Color.white)
                                     .clipShape(Capsule())
                                     .overlay(Capsule().stroke(category == c ? Theme.primary : Theme.line, lineWidth: 1))
+                                    .scaleEffect(category == c ? 1.04 : 1)
+                                    .animation(.spring(response: 0.4, dampingFraction: 0.7), value: category)
                             }
                         }.padding(.vertical, 2)
                     }
                     SectionTitle(title: category == "全部" ? "全部模板" : category, trailing: "\(filtered.count) 个")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                        ForEach(filtered) { t in templateCard(t) }
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, t in templateCard(t).appearIn(idx + 2) }
                     }
                     if filtered.isEmpty {
                         VStack(spacing: 8) {
@@ -255,6 +261,7 @@ struct TemplatesView: View {
             }
             .background(Theme.cream.ignoresSafeArea())
             .navigationBarHidden(true)
+            .animation(.easeInOut(duration: 0.25), value: category)
             .navigationDestination(item: $applied) { j in EditorView(journal: store.binding(for: j.id)) }
         }
     }
@@ -283,7 +290,7 @@ struct TemplatesView: View {
                     .frame(maxWidth: .infinity).frame(height: 42)
                     .foregroundStyle(.white).background(Theme.primary)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
+            }.buttonStyle(PressableStyle())
         }
         .padding(12).cardStyle(radius: 20)
     }
@@ -312,8 +319,8 @@ struct CheckinView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Header(title: "打卡", sub: "心情日历 · 习惯养成", icon: "checkmark.circle.fill")
-                    moodCalendar
-                    habitsSection
+                    moodCalendar.appearIn(1)
+                    habitsSection.appearIn(2)
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
@@ -333,7 +340,7 @@ struct CheckinView: View {
             SectionTitle(title: "本月心情日历", trailing: "已记录 \(store.moods.count) 天")
             HStack(spacing: 4) {
                 ForEach(0..<8, id: \.self) { i in
-                    Button { store.setMood("\(i)") } label: {
+                    Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { store.setMood("\(i)") } } label: {
                         VStack(spacing: 4) {
                             MoodFace(index: i, size: 36, selected: store.moods[dayKey(Date())] == "\(i)")
                             Text(moodLabels[i]).font(.system(size: 10, weight: .medium))
@@ -416,15 +423,18 @@ struct CheckinView: View {
                     .font(.system(size: 12)).foregroundStyle(Theme.sub)
             }
             Spacer()
-            Button { store.toggleHabit(h.id) } label: {
+            Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { store.toggleHabit(h.id) } } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 30))
                     .foregroundStyle(done ? Theme.primary : Theme.line)
+                    .scaleEffect(done ? 1.12 : 1)
+                    .symbolEffect(.bounce, value: done)
             }
             .accessibilityLabel(done ? "取消打卡" : "打卡")
         }
         .padding(12)
         .background(done ? Theme.primarySoft.opacity(0.6) : Theme.cream)
+        .animation(.easeInOut(duration: 0.25), value: done)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 1))
         .contextMenu {
@@ -442,7 +452,7 @@ struct DiscoverView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Header(title: "发现", sub: "看看大家的手账灵感", icon: "sparkles")
-                    ForEach(Store.posts) { p in postCard(p) }
+                    ForEach(Array(Store.posts.enumerated()), id: \.element.id) { idx, p in postCard(p).appearIn(idx + 1) }
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
@@ -482,6 +492,8 @@ struct DiscoverView: View {
                     Label("\(p.likes + (store.liked.contains(p.id) ? 1 : 0))",
                           systemImage: store.liked.contains(p.id) ? "heart.fill" : "heart")
                         .foregroundStyle(store.liked.contains(p.id) ? Theme.primary : Theme.sub)
+                        .scaleEffect(store.liked.contains(p.id) ? 1.12 : 1)
+                        .symbolEffect(.bounce, value: store.liked.contains(p.id))
                 }
                 Button {
                     if store.faved.contains(p.id) { store.faved.remove(p.id) } else { store.faved.insert(p.id) }

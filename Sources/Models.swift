@@ -381,3 +381,30 @@ struct MoodFace: View {
     }
 }
 let moodLabels = ["开心", "满足", "平静", "一般", "疲惫", "难过", "生气", "兴奋"]
+
+// MARK: - 动效（参考手机动效合集：错峰入场/按压缩放/弹出/勾选）
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(response: 0.32, dampingFraction: 0.62), value: configuration.isPressed)
+    }
+}
+struct AppearModifier: ViewModifier {
+    let index: Int
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 16)
+            .scaleEffect(shown ? 1 : 0.97)
+            .onAppear {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.82)
+                    .delay(min(Double(index) * 0.06, 0.42))) { shown = true }
+            }
+    }
+}
+extension View {
+    func appearIn(_ index: Int = 0) -> some View { modifier(AppearModifier(index: index)) }
+}
