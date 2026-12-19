@@ -159,7 +159,7 @@ struct ElementContent: View, Equatable {
         default: font = UIFont.systemFont(ofSize: size, weight: .bold)
         }
         let rect = (el.text as NSString).boundingRect(
-            with: CGSize(width: 270, height: .greatestFiniteMagnitude),
+            with: CGSize(width: 270, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: font], context: nil)
         return min(270, max(24, ceil(rect.width) + 6))
