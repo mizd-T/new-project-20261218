@@ -121,7 +121,7 @@ struct HomeView: View {
                     SectionTitle(title: "我的手账本", trailing: "\(store.journals.count) 本")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         ForEach(Array(store.journals.enumerated()), id: \.element.id) { idx, j in
-                            journalCard(j, idx: idx).appearIn(idx + 2)
+                            journalCard(j, idx: idx).appearIn(idx + 2).scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.75).scaleEffect(phase.isIdentity ? 1 : 0.97) }
                         }
                     }
                     Button { newName = ""; showNew = true } label: {
@@ -212,6 +212,7 @@ struct TemplatesView: View {
     @State private var category = "全部"
     @State private var query = ""
     @State private var applied: Journal?
+    @Namespace private var chipNS
     let cats = ["全部", "日常记录", "周计划", "旅行手账", "读书笔记", "美食打卡", "情绪日记", "节日主题"]
     var filtered: [TemplateItem] {
         Store.templates.filter { (category == "全部" || $0.category == category) && (query.isEmpty || $0.name.contains(query) || $0.desc.contains(query)) }
@@ -238,7 +239,7 @@ struct TemplatesView: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .padding(.horizontal, 14).frame(height: 36)
                                     .foregroundStyle(category == c ? .white : Theme.ink)
-                                    .background(category == c ? Theme.primary : Color.white)
+                                    .background { if category == c { Capsule().fill(Theme.primary).matchedGeometryEffect(id: "chip", in: chipNS) } else { Capsule().fill(Color.white) } }
                                     .clipShape(Capsule())
                                     .overlay(Capsule().stroke(category == c ? Theme.primary : Theme.line, lineWidth: 1))
                                     .scaleEffect(category == c ? 1.04 : 1)
@@ -248,7 +249,7 @@ struct TemplatesView: View {
                     }
                     SectionTitle(title: category == "全部" ? "全部模板" : category, trailing: "\(filtered.count) 个")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                        ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, t in templateCard(t).appearIn(idx + 2) }
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, t in templateCard(t).appearIn(idx + 2).scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.75).scaleEffect(phase.isIdentity ? 1 : 0.97) } }
                     }
                     if filtered.isEmpty {
                         VStack(spacing: 8) {
@@ -302,7 +303,7 @@ struct CheckinView: View {
     @State private var habitName = ""
     @State private var habitIcon = "star.fill"
     let habitIcons = ["star.fill", "drop.fill", "figure.run", "book.fill", "moon.fill",
-                      "leaf.fill", "dumbbell.fill", "guitars.fill", "pencil", "sun.max.fill"]
+                      "leaf.fill", "dumbbell.fill", "music.note", "pencil", "sun.max.fill"]
     var monthDays: [Date?] {
         let cal = Calendar.current
         let now = Date()
@@ -452,7 +453,7 @@ struct DiscoverView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Header(title: "发现", sub: "看看大家的手账灵感", icon: "sparkles")
-                    ForEach(Array(Store.posts.enumerated()), id: \.element.id) { idx, p in postCard(p).appearIn(idx + 1) }
+                    ForEach(Array(Store.posts.enumerated()), id: \.element.id) { idx, p in postCard(p).appearIn(idx + 1).scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.8).offset(y: phase.isIdentity ? 0 : 10) } }
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }

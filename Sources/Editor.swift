@@ -295,6 +295,7 @@ struct EditorView: View {
         }
         .padding(.vertical, 10)
         .background(Color.white)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     func toolLabel(_ title: String, _ icon: String, _ color: Color) -> some View {
