@@ -27,11 +27,11 @@ struct ContentView: View {
                         tabButton(1, "模板", "square.grid.2x2.fill")
                         tabButton(2, "打卡", "checkmark.circle.fill")
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 8)
+                    .padding(.horizontal, 6).padding(.vertical, 6)
                     .liquidGlassCapsule()
                     Spacer()
                     tabButton(3, "我的", "person.crop.circle.fill")
-                        .padding(.horizontal, 8).padding(.vertical, 8)
+                        .padding(.horizontal, 6).padding(.vertical, 6)
                         .liquidGlassCapsule()
                 }
                 .padding(.horizontal, 18).padding(.bottom, 10)
@@ -39,7 +39,6 @@ struct ContentView: View {
             }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: store.tabBarHideCount)
-        .animation(.easeInOut(duration: 0.2), value: tab)
     }
     func tabButton(_ idx: Int, _ title: String, _ icon: String) -> some View {
         Button { tab = idx } label: {
@@ -48,7 +47,8 @@ struct ContentView: View {
                 Text(title).font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(tab == idx ? Theme.primary : Theme.sub)
-            .frame(width: 58, height: 48)
+            .frame(width: 62, height: 52)
+            .contentShape(Rectangle())
             .background(tab == idx ? Theme.primarySoft : Color.clear)
             .clipShape(Capsule())
         }
@@ -60,7 +60,7 @@ struct ContentView: View {
 struct LiquidGlassCapsule: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: Capsule())
+            content.glassEffect(.regular, in: Capsule())
         } else {
             content
                 .background(.ultraThinMaterial)
