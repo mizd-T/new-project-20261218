@@ -611,7 +611,7 @@ struct EditorView: View {
             Text(title).font(.system(size: 10, weight: active ? .bold : .medium))
         }
         .foregroundStyle(active ? Theme.primary : Theme.ink)
-        .frame(width: 56, height: 50)
+        .frame(maxWidth: .infinity, minHeight: 50)
         .background(active ? Theme.primarySoft : Color.clear)
         .clipShape(Capsule())
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: active)
@@ -685,7 +685,7 @@ struct EditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
-                let w: CGFloat = min(geo.size.width - 36, (geo.size.height - 24) * 0.75)
+                let w: CGFloat = min(geo.size.width - 32, (geo.size.height - 24) * 0.75)
                 canvasView(size: CGSize(width: w, height: w / 0.75))
                     .id(pageIndex)
                     .transition(.asymmetric(
@@ -702,7 +702,7 @@ struct EditorView: View {
                 selectionBar
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 16)
+            .padding(.horizontal, 16)
             .padding(.bottom, 80)
         }
         .toolbar(.hidden, for: .tabBar)
@@ -855,7 +855,7 @@ struct EditorView: View {
                     ForEach(Array(stickerGroups.enumerated()), id: \.offset) { _, group in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.0).font(cuteFont(16)).foregroundStyle(Theme.ink)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: 6), spacing: 10) {
                                 ForEach(Array(group.1.enumerated()), id: \.offset) { idx, s in
                                     Button {
                                         addElement(JournalElement(kind: .sticker, text: s,
@@ -875,20 +875,22 @@ struct EditorView: View {
                         }
                     }
                     Text("胶带").font(cuteFont(16)).foregroundStyle(Theme.ink)
-                    HStack(spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 7), spacing: 8) {
                         ForEach(0..<7, id: \.self) { idx in
                             Button {
                                 addElement(JournalElement(kind: .tape, y: 0.15, rotation: -4, colorIdx: idx))
                                 showStickers = false
                             } label: {
-                                TapeView(color: Theme.palette[idx], width: 46, height: 30)
+                                TapeView(color: Theme.palette[idx], width: 36, height: 24)
                                     .rotationEffect(.degrees(-4))
                                     .frame(maxWidth: .infinity).frame(height: 34)
+                                    .clipped()
                             }
                         }
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20).padding(.vertical, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(Theme.card)
             .navigationTitle("贴纸库").navigationBarTitleDisplayMode(.inline)

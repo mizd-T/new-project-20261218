@@ -148,6 +148,7 @@ struct CoverEditSheet: View {
                         }
                     }
                     Text("封面图案").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(Array(coverPatternNames.enumerated()), id: \.offset) { idx, name in
                             Button(name) { journal.coverPattern = idx }
@@ -158,8 +159,9 @@ struct CoverEditSheet: View {
                                 .clipShape(Capsule())
                         }
                     }
+                    }
                     Text("封面贴纸").font(cuteFont(16)).foregroundStyle(Theme.ink)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: 6), spacing: 10) {
                         ForEach(coverStickers, id: \.self) { s in
                             Button { journal.coverEmoji = s } label: {
                                 StickerView(kind: s, color: Theme.color(journal.coverIdx), size: 34)
