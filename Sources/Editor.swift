@@ -87,6 +87,58 @@ struct PaperBackground: View, Equatable {
     }
 }
 
+
+// 和纸胶带：半透明 + 两端锯齿撕边 + 斜纹，不再像加载条
+struct TapeShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let tooth: CGFloat = 4
+        let steps = max(2, Int(r.height / 6))
+        // 左锯齿边（自上而下）
+        p.move(to: CGPoint(x: r.minX + tooth, y: r.minY))
+        for i in 1...steps {
+            let y = r.minY + r.height * CGFloat(i) / CGFloat(steps)
+            p.addLine(to: CGPoint(x: r.minX + (i % 2 == 0 ? tooth : 0), y: y))
+        }
+        // 底边到右下
+        p.addLine(to: CGPoint(x: r.maxX - tooth, y: r.maxY))
+        // 右锯齿边（自下而上）
+        for i in 1...steps {
+            let y = r.maxY - r.height * CGFloat(i) / CGFloat(steps)
+            p.addLine(to: CGPoint(x: r.maxX - (i % 2 == 0 ? tooth : 0), y: y))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct TapeView: View {
+    let color: Color
+    var width: CGFloat = 130
+    var height: CGFloat = 32
+    var body: some View {
+        ZStack {
+            TapeShape().fill(color.opacity(0.45))
+            Canvas { ctx, size in
+                var path = Path()
+                var x: CGFloat = -size.height
+                while x < size.width {
+                    path.move(to: CGPoint(x: x, y: size.height))
+                    path.addLine(to: CGPoint(x: x + size.height, y: 0))
+                    x += 14
+                }
+                ctx.stroke(path, with: .color(Color.white.opacity(0.22)), lineWidth: 5)
+            }
+            .clipShape(TapeShape())
+            TapeShape().fill(LinearGradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0.02)],
+                                            startPoint: .top, endPoint: .bottom))
+            TapeShape().stroke(Color.white.opacity(0.35), lineWidth: 0.8)
+        }
+        .frame(width: width, height: height)
+        .shadow(color: Color.black.opacity(0.06), radius: 2, y: 1)
+    }
+}
+
 struct ElementContent: View, Equatable {
     let el: JournalElement
     // 不比 imageData 字节，避免每次重绘都 memcmp 大图
@@ -96,6 +148,22 @@ struct ElementContent: View, Equatable {
             && a.el.fontStyle == b.el.fontStyle
             && (a.el.imageData?.count ?? 0) == (b.el.imageData?.count ?? 0)
     }
+    // 按实际字形量宽（上限 270 换行），框贴合文字而不是撑满 270
+    static func textWidth(_ el: JournalElement) -> CGFloat {
+        let size = CGFloat(el.fontSize)
+        let font: UIFont
+        switch el.fontStyle ?? 0 {
+        case 2: font = UIFont.monospacedSystemFont(ofSize: size, weight: .semibold)
+        case 3: font = UIFont(name: "SnellRoundhand-Bold", size: size) ?? UIFont.systemFont(ofSize: size, weight: .bold)
+        case 4: font = UIFont(name: "Georgia-Bold", size: size) ?? UIFont.systemFont(ofSize: size, weight: .bold)
+        default: font = UIFont.systemFont(ofSize: size, weight: .bold)
+        }
+        let rect = (el.text as NSString).boundingRect(
+            with: CGSize(width: 270, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font], context: nil)
+        return min(270, max(24, ceil(rect.width) + 6))
+    }
     var body: some View {
         switch el.kind {
         case .text:
@@ -103,8 +171,7 @@ struct ElementContent: View, Equatable {
                 .font(styledFont(el.fontSize, style: el.fontStyle))
                 .foregroundStyle(Theme.color(el.colorIdx ?? 11))
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 270)
+                .frame(width: Self.textWidth(el))
                 .shadow(color: Theme.color(el.colorIdx ?? 11).opacity(0.18), radius: 3, y: 2)
         case .sticker:
             StickerView(kind: normalizedSticker(el.text), color: Theme.color(el.colorIdx), size: el.fontSize)
@@ -118,14 +185,7 @@ struct ElementContent: View, Equatable {
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
             } else { Image(systemName: "photo.fill").foregroundStyle(Theme.primary) }
         case .tape:
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Theme.color(el.colorIdx).opacity(0.55))
-                .frame(width: 130, height: 32)
-                .overlay(HStack(spacing: 9) {
-                    ForEach(0..<6, id: \.self) { _ in
-                        Circle().fill(Color.white.opacity(0.65)).frame(width: 5, height: 5)
-                    }
-                })
+            TapeView(color: Theme.color(el.colorIdx))
         case .note:
             Text(el.text).font(styledFont(el.fontSize, style: el.fontStyle))
                 .foregroundStyle(Theme.ink)
@@ -169,56 +229,99 @@ struct DraggableElement: View {
     let selected: Bool
     let onSelect: () -> Void
     @State private var drag = CGSize.zero
-    @State private var isDragging = false
     @State private var popped = false
     @State private var mag: CGFloat = 1
     @State private var rot: Angle = .zero
+    @State private var contentSize = CGSize.zero
+
+    // 旋转+缩放后的包围盒半宽/半高，用于把元素限制在画布内
+    func halfExtents(scale: Double, rotation: Double) -> CGSize {
+        let w = contentSize.width * CGFloat(scale)
+        let h = contentSize.height * CGFloat(scale)
+        let r = rotation * Double.pi / 180
+        let c = CGFloat(abs(cos(r))), sn = CGFloat(abs(sin(r)))
+        return CGSize(width: (w * c + h * sn) / 2, height: (w * sn + h * c) / 2)
+    }
+    func clampedCenter(_ pt: CGPoint, scale: Double, rotation: Double) -> CGPoint {
+        let half = halfExtents(scale: scale, rotation: rotation)
+        let loX = min(half.width, canvas.width / 2)
+        let hiX = max(canvas.width - half.width, canvas.width / 2)
+        let loY = min(half.height, canvas.height / 2)
+        let hiY = max(canvas.height - half.height, canvas.height / 2)
+        return CGPoint(x: min(max(pt.x, loX), hiX), y: min(max(pt.y, loY), hiY))
+    }
+    var center: CGPoint { CGPoint(x: el.x * canvas.width, y: el.y * canvas.height) }
+    func commitCenter(_ pt: CGPoint) {
+        el.x = Double(pt.x / canvas.width)
+        el.y = Double(pt.y / canvas.height)
+    }
+
     var body: some View {
         ElementContent(el: el).equatable()
-            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3))
-            .shadow(color: Color.black.opacity(isDragging ? 0.18 : 0), radius: isDragging ? 10 : 0, y: isDragging ? 6 : 0)
-            .opacity(popped ? 1 : 0)
-            .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { popped = true } }
-            .rotationEffect(.degrees(el.rotation) + rot)
-            .padding(10)
+            // 选中框挂在内容上、随缩放旋转一起变换，永远贴合对齐（不再 padding 撑大）
             .overlay {
                 if selected {
-                    RoundedRectangle(cornerRadius: 14)
+                    RoundedRectangle(cornerRadius: 10)
                         .stroke(Theme.primary.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        .padding(-6)
                     GeometryReader { g in
                         ForEach(Array([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].enumerated()), id: \.offset) { _, pt in
                             Circle().fill(Color.white)
                                 .overlay(Circle().stroke(Theme.primary, lineWidth: 2))
                                 .frame(width: 11, height: 11)
-                                .position(x: pt.0 * g.size.width, y: pt.1 * g.size.height)
+                                .position(x: pt.0 * g.size.width + (pt.0 == 0 ? -6 : 6),
+                                          y: pt.1 * g.size.height + (pt.1 == 0 ? -6 : 6))
                                 .shadow(color: Color.black.opacity(0.12), radius: 2, y: 1)
                         }
                     }
                 }
             }
-            .position(x: el.x * canvas.width + drag.width, y: el.y * canvas.height + drag.height)
+            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3))
+            .rotationEffect(.degrees(el.rotation) + rot)
+            .opacity(popped ? 1 : 0)
+            .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { popped = true } }
+            .background {
+                GeometryReader { g in
+                    Color.clear
+                        .onAppear { contentSize = g.size }
+                        .onChange(of: g.size) { _, new in contentSize = new }
+                }
+            }
+            .contentShape(Rectangle().inset(by: -10))
+            .position(x: center.x + drag.width, y: center.y + drag.height)
             .gesture(
-                DragGesture(minimumDistance: 0)
+                // 全局坐标系：本地坐标会随元素移动而漂移，是拖动跳变/顿挫的根源
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { v in
-                        // 只更新本地偏移跟手：不改选中态、不写数据、不触发保存/重排
-                        if !isDragging { isDragging = true }
-                        drag = v.translation
+                        if !selected { onSelect() }
+                        let target = clampedCenter(
+                            CGPoint(x: center.x + v.translation.width,
+                                    y: center.y + v.translation.height),
+                            scale: el.scale, rotation: el.rotation)
+                        drag = CGSize(width: target.x - center.x, height: target.y - center.y)
                     }
                     .onEnded { v in
-                        isDragging = false
                         if abs(v.translation.width) > 0.5 || abs(v.translation.height) > 0.5 {
-                            el.x = min(0.96, max(0.04, el.x + v.translation.width / canvas.width))
-                            el.y = min(0.97, max(0.03, el.y + v.translation.height / canvas.height))
+                            commitCenter(clampedCenter(
+                                CGPoint(x: center.x + v.translation.width,
+                                        y: center.y + v.translation.height),
+                                scale: el.scale, rotation: el.rotation))
                         }
                         drag = .zero
                         onSelect()
                     }
                     .simultaneously(with: MagnificationGesture()
                         .onChanged { mag = $0 }
-                        .onEnded { el.scale = min(3.5, max(0.25, el.scale * $0)); mag = 1 })
+                        .onEnded {
+                            el.scale = min(3.5, max(0.25, el.scale * $0)); mag = 1
+                            commitCenter(clampedCenter(center, scale: el.scale, rotation: el.rotation))
+                        })
                     .simultaneously(with: RotationGesture()
                         .onChanged { rot = $0 }
-                        .onEnded { el.rotation += $0.degrees; rot = .zero })
+                        .onEnded {
+                            el.rotation += $0.degrees; rot = .zero
+                            commitCenter(clampedCenter(center, scale: el.scale, rotation: el.rotation))
+                        })
             )
     }
 }
@@ -352,7 +455,9 @@ struct EditorView: View {
     @ViewBuilder
     func canvasView(size: CGSize) -> some View {
         ZStack {
-            PaperBackground(paper: journal.pages[pageIndex].paper).equatable().zIndex(0)
+            PaperBackground(paper: journal.pages[pageIndex].paper).equatable()
+                .onTapGesture { if brushMode == 0 { selected = nil } }
+                .zIndex(0)
             strokesCanvas(size: size).zIndex(1)
             ForEach(journal.pages[min(pageIndex, journal.pages.count - 1)].elements) { el in
                 DraggableElement(el: elementBinding(el.id), canvas: size, selected: selected == el.id) { if selected != el.id { selected = el.id } }
@@ -363,14 +468,12 @@ struct EditorView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .shadow(color: Color.black.opacity(0.08), radius: 14, y: 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onTapGesture { if brushMode == 0 { selected = nil } }
     }
 
     @ViewBuilder
     var selectionBar: some View {
         if let i = selectedIndex {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+            HStack(spacing: 2) {
                     if journal.pages[pageIndex].elements[i].kind == .sticker {
                         barButton("换色", "paintpalette.fill") {
                             snapshot()
@@ -404,15 +507,17 @@ struct EditorView: View {
                     barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
                     barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
                     barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
-                }
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(Theme.card.opacity(0.96))
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.10), radius: 10, y: 4)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
+            // 固定宽度不滚动：图标等分全显示，换元素类型宽度不跳
+            .frame(width: 340)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(Theme.card.opacity(0.96))
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.10), radius: 10, y: 4)
+            .animation(.spring(response: 0.4, dampingFraction: 0.85),
+                       value: journal.pages[pageIndex].elements[i].kind)
+            .transition(.opacity.combined(with: .offset(y: 8)))
         }
     }
 
@@ -420,8 +525,9 @@ struct EditorView: View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(title == "删除" ? Theme.primary : Theme.ink)
-                .frame(width: 38, height: 38)
+                .frame(width: 36, height: 36)
                 .background(Theme.cream).clipShape(Circle())
+                .frame(maxWidth: .infinity)
         }
         .accessibilityLabel(title)
     }
@@ -716,8 +822,9 @@ struct EditorView: View {
                                 addElement(JournalElement(kind: .tape, y: 0.15, rotation: -4, colorIdx: idx))
                                 showStickers = false
                             } label: {
-                                RoundedRectangle(cornerRadius: 8).fill(Theme.palette[idx].opacity(0.55))
-                                    .frame(maxWidth: .infinity).frame(height: 30)
+                                TapeView(color: Theme.palette[idx], width: 46, height: 30)
+                                    .rotationEffect(.degrees(-4))
+                                    .frame(maxWidth: .infinity).frame(height: 34)
                             }
                         }
                     }
