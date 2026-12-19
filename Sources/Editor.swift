@@ -149,13 +149,29 @@ struct DraggableElement: View {
     @State private var rot: Angle = .zero
     var body: some View {
         ElementContent(el: el)
-            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3))
+            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3) * (selected ? 1.03 : 1))
+            .shadow(color: Color.black.opacity(drag == .zero ? 0 : 0.18), radius: drag == .zero ? 0 : 10, y: drag == .zero ? 0 : 6)
+            .animation(.spring(response: 0.38, dampingFraction: 0.68), value: selected)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: drag == .zero)
             .opacity(popped ? 1 : 0)
             .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { popped = true } }
             .rotationEffect(.degrees(el.rotation) + rot)
             .padding(10)
-            .overlay(selected ? RoundedRectangle(cornerRadius: 16)
-                        .stroke(Theme.primary, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) : nil)
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.primary.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    GeometryReader { g in
+                        ForEach(Array([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].enumerated()), id: \.offset) { _, pt in
+                            Circle().fill(Color.white)
+                                .overlay(Circle().stroke(Theme.primary, lineWidth: 2))
+                                .frame(width: 11, height: 11)
+                                .position(x: pt.0 * g.size.width, y: pt.1 * g.size.height)
+                                .shadow(color: Color.black.opacity(0.12), radius: 2, y: 1)
+                        }
+                    }
+                }
+            }
             .position(x: el.x * canvas.width + drag.width, y: el.y * canvas.height + drag.height)
             .onTapGesture { onSelect() }
             .gesture(
@@ -190,6 +206,7 @@ struct EditorView: View {
     @State private var pageIndex: Int = 0
     @State private var stickerColor: Int = 0
     @State private var confirmDeletePage = false
+    @State private var pageDir = 1
     @State private var selected: UUID?
     @State private var brushMode = 0 // 0 off, 1 pen, 2 highlighter, 3 eraser
     @State private var brushColor = 0
@@ -238,7 +255,7 @@ struct EditorView: View {
         snapshot()
         var pg = JournalPage(); pg.paper = journal.pages[pageIndex].paper
         journal.pages.insert(pg, at: pageIndex + 1)
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { pageIndex += 1 }
+        pageDir = 1; withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { pageIndex += 1 }
         selected = nil
     }
     func deletePage() {
@@ -344,9 +361,15 @@ struct EditorView: View {
                     barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
                     barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .background(Theme.card)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.06), radius: 8, y: 3)
+                .padding(.horizontal, 14)
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
@@ -367,15 +390,22 @@ struct EditorView: View {
             tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed.fill", brushMode == 0 ? Theme.ink : Theme.primary) { showBrush = true }
             tool("背景", "paintpalette.fill", Theme.ink) { showPaper = true }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .background(Theme.card)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .shadow(color: Color.black.opacity(0.04), radius: 8, y: -2)
     }
 
     func toolLabel(_ title: String, _ icon: String, _ color: Color) -> some View {
-        VStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 21)).foregroundStyle(color)
-            Text(title).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.ink)
+        let active = color == Theme.primary && title == "涂鸦中"
+        return VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(color)
+                .frame(width: 46, height: 30)
+                .background(active ? Theme.primarySoft : Color.clear)
+                .clipShape(Capsule())
+                .scaleEffect(active ? 1.08 : 1)
+                .animation(.spring(response: 0.4, dampingFraction: 0.6), value: active)
+            Text(title).font(.system(size: 11, weight: .bold)).foregroundStyle(active ? Theme.primary : Theme.ink)
         }.frame(maxWidth: .infinity)
     }
     func tool(_ title: String, _ icon: String, _ color: Color, action: @escaping () -> Void) -> some View {
@@ -398,6 +428,8 @@ struct EditorView: View {
                                     .overlay(RoundedRectangle(cornerRadius: 7)
                                         .stroke(idx == pageIndex ? Theme.primary : Theme.line,
                                                 lineWidth: idx == pageIndex ? 2.5 : 1))
+                                    .scaleEffect(idx == pageIndex ? 1.08 : 1)
+                                    .animation(.spring(response: 0.4, dampingFraction: 0.65), value: pageIndex)
                                 Text("\(idx + 1)").font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(idx == pageIndex ? Theme.primary : Theme.sub)
                             }
@@ -433,11 +465,32 @@ struct EditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
-                let w: CGFloat = min(geo.size.width - 24, (geo.size.height - 12) * 0.75)
+                let w: CGFloat = min(geo.size.width - 36, (geo.size.height - 24) * 0.75)
                 canvasView(size: CGSize(width: w, height: w / 0.75))
+                    .id(pageIndex)
+                    .transition(.asymmetric(
+                        insertion: .move(edge: pageDir > 0 ? .trailing : .leading).combined(with: .opacity),
+                        removal: .move(edge: pageDir > 0 ? .leading : .trailing).combined(with: .opacity)))
+            }
+            .animation(.spring(response: 0.52, dampingFraction: 0.86), value: pageIndex)
+            if brushMode != 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: brushMode == 3 ? "eraser.fill" : (brushMode == 2 ? "highlighter" : "pencil.tip"))
+                    Text(brushMode == 3 ? "橡皮中" : (brushMode == 2 ? "荧光笔中" : "涂鸦中"))
+                        .font(.system(size: 12, weight: .bold))
+                    Button("完成") { withAnimation { brushMode = 0 } }
+                        .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(Theme.primary).clipShape(Capsule())
+                }
+                .foregroundStyle(Theme.primary)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Theme.primarySoft).clipShape(Capsule())
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
             pageBar
-            selectionBar
+            selectionBar.animation(.spring(response: 0.45, dampingFraction: 0.82), value: selected)
+            .animation(.spring(response: 0.45, dampingFraction: 0.7), value: brushMode)
             toolBar
         }
         .background(Theme.cream.ignoresSafeArea())
@@ -450,6 +503,14 @@ struct EditorView: View {
         .navigationTitle(journal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(journal.title).font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.ink).lineLimit(1)
+                    Text("第 \(pageIndex + 1) / \(journal.pages.count) 页")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.sub)
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { if let last = undoStack.popLast() { redoStack.append(journal); journal = last } } label: {
                     Image(systemName: "arrow.uturn.backward")
@@ -544,7 +605,7 @@ struct EditorView: View {
             .background(Theme.card)
             .navigationTitle("添加文字").navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 
     var stickerSheet: some View {
@@ -602,7 +663,7 @@ struct EditorView: View {
             .background(Theme.card)
             .navigationTitle("贴纸库").navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 
     var paperSheet: some View {
@@ -628,7 +689,7 @@ struct EditorView: View {
             .background(Theme.card)
             .navigationTitle("背景纸").navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 
     var brushSheet: some View {
@@ -663,7 +724,7 @@ struct EditorView: View {
             .background(Theme.card)
             .navigationTitle("涂鸦").navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.height(340)])
+        .presentationDetents([.height(340)]).presentationDragIndicator(.visible)
     }
 
     func brushModeButton(_ title: String, _ icon: String, _ mode: Int) -> some View {
