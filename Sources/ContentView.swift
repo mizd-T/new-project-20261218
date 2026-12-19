@@ -233,23 +233,23 @@ struct HomeView: View {
             HStack {
                 Text("今天心情怎么样").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                 Spacer()
-                if let m = store.moods[dayKey(Date())], let i = Int(m), moodLabels.indices.contains(i) {
-                    Text(moodLabels[i]).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.primary)
+                if let m = store.moods[dayKey(Date())], let raw = Int(m) {
+                    Text(moodLabels[normalizedMood(raw)]).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.primary)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Theme.primarySoft).clipShape(Capsule())
                 }
             }
-            HStack(spacing: 4) {
-                ForEach(0..<8, id: \.self) { i in
-                    Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { store.setMood("\(i)") } } label: {
-                        VStack(spacing: 5) {
-                            MoodFace(index: i, size: 38, selected: store.moods[dayKey(Date())] == "\(i)")
-                                .scaleEffect(store.moods[dayKey(Date())] == "\(i)" ? 1.15 : 1)
-                                .animation(.spring(response: 0.4, dampingFraction: 0.55), value: store.moods[dayKey(Date())])
-                            Text(moodLabels[i]).font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(store.moods[dayKey(Date())] == "\(i)" ? Theme.primary : Theme.sub)
+            HStack(spacing: 8) {
+                ForEach(0..<5, id: \.self) { i in
+                    let isSel = store.moods[dayKey(Date())].flatMap(Int.init).map(normalizedMood) == i
+                    Button { store.setMood("\(i)") } label: {
+                        VStack(spacing: 6) {
+                            MoodFace(index: i, size: 46, selected: isSel)
+                            Text(moodLabels[i]).font(.system(size: 11, weight: isSel ? .bold : .medium))
+                                .foregroundStyle(isSel ? Theme.primary : Theme.sub)
                         }.frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(moodLabels[i])
                 }
             }
@@ -437,15 +437,17 @@ struct CheckinView: View {
     var moodCalendar: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle(title: "本月心情日历", trailing: "已记录 \(store.moods.count) 天")
-            HStack(spacing: 4) {
-                ForEach(0..<8, id: \.self) { i in
-                    Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { store.setMood("\(i)") } } label: {
-                        VStack(spacing: 4) {
-                            MoodFace(index: i, size: 36, selected: store.moods[dayKey(Date())] == "\(i)")
-                            Text(moodLabels[i]).font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(store.moods[dayKey(Date())] == "\(i)" ? Theme.primary : Theme.sub)
+            HStack(spacing: 8) {
+                ForEach(0..<5, id: \.self) { i in
+                    let isSel = store.moods[dayKey(Date())].flatMap(Int.init).map(normalizedMood) == i
+                    Button { store.setMood("\(i)") } label: {
+                        VStack(spacing: 6) {
+                            MoodFace(index: i, size: 44, selected: isSel)
+                            Text(moodLabels[i]).font(.system(size: 11, weight: isSel ? .bold : .medium))
+                                .foregroundStyle(isSel ? Theme.primary : Theme.sub)
                         }.frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.plain)
                 }
             }
             Divider().overlay(Theme.line)
@@ -457,7 +459,7 @@ struct CheckinView: View {
                     if let day {
                         VStack(spacing: 2) {
                             if let m = store.moods[dayKey(day)], let i = Int(m) {
-                                MoodFace(index: i, size: 24, selected: false)
+                                MoodFace(index: normalizedMood(i), size: 24, selected: false)
                             } else {
                                 Circle().stroke(Theme.line, lineWidth: 1).frame(width: 24, height: 24)
                             }

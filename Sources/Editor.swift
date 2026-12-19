@@ -586,36 +586,39 @@ struct EditorView: View {
         .accessibilityLabel(title)
     }
 
+    // 悬浮液态玻璃胶囊工具栏（参考醒图/Canva悬浮工具坞 + iOS26 Liquid Glass）：
+    // 不贴底白条，居中悬浮、线性图标统一、选中态胶囊高亮
     var toolBar: some View {
-        HStack(spacing: 0) {
-            tool("文字", "textformat", Theme.primary) { textDraft = ""; showText = true }
+        HStack(spacing: 2) {
+            tool("文字", "textformat", active: false) { textDraft = ""; showText = true }
             PhotosPicker(selection: $photoItem, matching: .images) {
-                toolLabel("照片", "photo.fill", Theme.ink)
+                toolLabel("照片", "photo", active: false)
             }
-            tool("贴纸", "heart.fill", Theme.ink) { showStickers = true }
-            tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed.fill", brushMode == 0 ? Theme.ink : Theme.primary) { showBrush = true }
-            tool("背景", "paintpalette.fill", Theme.ink) { showPaper = true }
+            tool("贴纸", "heart", active: false) { showStickers = true }
+            tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed", active: brushMode != 0) { showBrush = true }
+            tool("背景", "paintpalette", active: false) { showPaper = true }
         }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(Theme.card)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
-        .shadow(color: Color.black.opacity(0.04), radius: 8, y: -2)
+        .padding(.horizontal, 6).padding(.vertical, 6)
+        .liquidGlassCapsule()
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
     }
 
-    func toolLabel(_ title: String, _ icon: String, _ color: Color) -> some View {
-        let active = color == Theme.primary && title == "涂鸦中"
-        return VStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(color)
-                .frame(width: 44, height: 26)
-                .background(active ? Theme.primarySoft : Color.clear)
-                .clipShape(Capsule())
-                .scaleEffect(active ? 1.08 : 1)
-                .animation(.spring(response: 0.4, dampingFraction: 0.6), value: active)
-            Text(title).font(.system(size: 10, weight: .bold)).foregroundStyle(active ? Theme.primary : Theme.ink)
-        }.frame(maxWidth: .infinity)
+    func toolLabel(_ title: String, _ icon: String, active: Bool) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: active ? .semibold : .regular))
+            Text(title).font(.system(size: 10, weight: active ? .bold : .medium))
+        }
+        .foregroundStyle(active ? Theme.primary : Theme.ink)
+        .frame(width: 56, height: 50)
+        .background(active ? Theme.primarySoft : Color.clear)
+        .clipShape(Capsule())
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: active)
     }
-    func tool(_ title: String, _ icon: String, _ color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) { toolLabel(title, icon, color) }
+    func tool(_ title: String, _ icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { toolLabel(title, icon, active: active) }
+            .buttonStyle(.plain)
     }
 
     var brushPill: some View {
@@ -700,7 +703,7 @@ struct EditorView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 16)
-            .padding(.bottom, 72)
+            .padding(.bottom, 80)
         }
         .toolbar(.hidden, for: .tabBar)
         .onAppear { store.tabBarHideCount += 1 }

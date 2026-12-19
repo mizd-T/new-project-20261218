@@ -457,7 +457,12 @@ func normalizedSticker(_ raw: String) -> String {
     return "heart"
 }
 
-// 自绘心情脸
+// 自绘心情脸：5个可区分表情（眉/眼/嘴差异明显）
+let moodLabels = ["开心", "平静", "一般", "疲惫", "难过"]
+// 旧8档数据映射到新5档：开心/满足/兴奋->开心，平静->平静，一般->一般，疲惫->疲惫，难过/生气->难过
+func normalizedMood(_ raw: Int) -> Int {
+    switch raw { case 0, 1, 7: return 0; case 2: return 1; case 3: return 2; case 4: return 3; default: return 4 }
+}
 struct MoodFace: View {
     let index: Int
     var size: CGFloat = 34
@@ -466,36 +471,80 @@ struct MoodFace: View {
         ZStack {
             Circle().fill(selected ? Theme.primarySoft : Theme.card)
                 .overlay(Circle().stroke(selected ? Theme.primary : Theme.line, lineWidth: selected ? 2 : 1))
+            brows
+            eyes
+            mouth
+            if index == 0 {
+                Circle().fill(Theme.primary.opacity(0.35)).frame(width: size * 0.20, height: size * 0.13)
+                    .offset(x: -size * 0.30, y: size * 0.10)
+                Circle().fill(Theme.primary.opacity(0.35)).frame(width: size * 0.20, height: size * 0.13)
+                    .offset(x: size * 0.30, y: size * 0.10)
+            }
+        }.frame(width: size, height: size)
+    }
+    @ViewBuilder var brows: some View {
+        if index == 4 {
+            // 难过：八字眉
+            Capsule().fill(Theme.ink).frame(width: size * 0.20, height: 2)
+                .rotationEffect(.degrees(24)).offset(x: -size * 0.17, y: -size * 0.24)
+            Capsule().fill(Theme.ink).frame(width: size * 0.20, height: 2)
+                .rotationEffect(.degrees(-24)).offset(x: size * 0.17, y: -size * 0.24)
+        } else if index == 3 {
+            // 疲惫：下垂眉
+            Capsule().fill(Theme.ink).frame(width: size * 0.20, height: 2)
+                .rotationEffect(.degrees(-14)).offset(x: -size * 0.17, y: -size * 0.22)
+            Capsule().fill(Theme.ink).frame(width: size * 0.20, height: 2)
+                .rotationEffect(.degrees(14)).offset(x: size * 0.17, y: -size * 0.22)
+        }
+    }
+    @ViewBuilder var eyes: some View {
+        switch index {
+        case 0:
+            // 开心：弯月眼
+            Circle().trim(from: 0.55, to: 0.95).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: size * 0.20, height: size * 0.20).offset(x: -size * 0.17, y: -size * 0.08)
+            Circle().trim(from: 0.55, to: 0.95).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: size * 0.20, height: size * 0.20).offset(x: size * 0.17, y: -size * 0.08)
+        case 1:
+            // 平静：闭眼弧线
+            Circle().trim(from: 0.08, to: 0.42).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: size * 0.20, height: size * 0.20).offset(x: -size * 0.17, y: -size * 0.16)
+            Circle().trim(from: 0.08, to: 0.42).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: size * 0.20, height: size * 0.20).offset(x: size * 0.17, y: -size * 0.16)
+        case 3:
+            // 疲惫：半闭眼横线
+            Capsule().fill(Theme.ink).frame(width: size * 0.16, height: 2).offset(x: -size * 0.17, y: -size * 0.10)
+            Capsule().fill(Theme.ink).frame(width: size * 0.16, height: 2).offset(x: size * 0.17, y: -size * 0.10)
+        default:
             Circle().fill(Theme.ink).frame(width: size * 0.09, height: size * 0.09)
                 .offset(x: -size * 0.16, y: -size * 0.10)
             Circle().fill(Theme.ink).frame(width: size * 0.09, height: size * 0.09)
                 .offset(x: size * 0.16, y: -size * 0.10)
-            mouth
-            if index == 0 || index == 7 {
-                Circle().fill(Theme.primary.opacity(0.35)).frame(width: size * 0.20, height: size * 0.13)
-                    .offset(x: -size * 0.30, y: size * 0.08)
-                Circle().fill(Theme.primary.opacity(0.35)).frame(width: size * 0.20, height: size * 0.13)
-                    .offset(x: size * 0.30, y: size * 0.08)
-            }
-        }.frame(width: size, height: size)
+        }
     }
     @ViewBuilder var mouth: some View {
         switch index {
-        case 0, 7:
-            Circle().trim(from: 0.08, to: 0.42).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .frame(width: size * 0.46, height: size * 0.46).offset(y: size * 0.02)
-        case 1, 2:
-            Circle().trim(from: 0.14, to: 0.36).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .frame(width: size * 0.42, height: size * 0.42).offset(y: size * 0.04)
-        case 5, 6:
+        case 0:
+            // 开心：大笑
+            Circle().trim(from: 0.06, to: 0.44).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .frame(width: size * 0.48, height: size * 0.48).offset(y: size * 0.02)
+        case 1:
+            // 平静：小微笑
+            Circle().trim(from: 0.16, to: 0.34).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: size * 0.36, height: size * 0.36).offset(y: size * 0.06)
+        case 3:
+            // 疲惫：小圆嘴（打哈欠）
+            Circle().stroke(Theme.ink, lineWidth: 2).frame(width: size * 0.16, height: size * 0.16)
+                .offset(y: size * 0.18)
+        case 4:
+            // 难过：下弯嘴
             Circle().trim(from: 0.58, to: 0.92).stroke(Theme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .frame(width: size * 0.40, height: size * 0.40).offset(y: size * 0.30)
+                .frame(width: size * 0.40, height: size * 0.40).offset(y: size * 0.32)
         default:
             Capsule().fill(Theme.ink).frame(width: size * 0.30, height: 2).offset(y: size * 0.16)
         }
     }
 }
-let moodLabels = ["开心", "满足", "平静", "一般", "疲惫", "难过", "生气", "兴奋"]
 
 // MARK: - 动效（参考手机动效合集：错峰入场/按压缩放/弹出/勾选）
 struct PressableStyle: ButtonStyle {
