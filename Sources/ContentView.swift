@@ -20,21 +20,26 @@ struct ContentView: View {
                 ProfileView().opacity(tab == 3 ? 1 : 0).allowsHitTesting(tab == 3)
             }
             if store.tabBarHideCount == 0 {
-                // 左3右1：首页/模板/打卡一组靠左，我的单独靠右，中间留空分组
-                HStack(spacing: 0) {
+                // 双胶囊：左边3个一个胶囊，右边1个单独胶囊，中间分离留空
+                HStack(alignment: .center, spacing: 12) {
                     HStack(spacing: 4) {
                         tabButton(0, "首页", "house.fill")
                         tabButton(1, "模板", "square.grid.2x2.fill")
                         tabButton(2, "打卡", "checkmark.circle.fill")
                     }
+                    .padding(.horizontal, 8).padding(.vertical, 8)
+                    .background(.ultraThinMaterial)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.08), radius: 14, y: 5)
                     Spacer()
                     tabButton(3, "我的", "person.crop.circle.fill")
+                        .padding(.horizontal, 8).padding(.vertical, 8)
+                        .background(.ultraThinMaterial)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.08), radius: 14, y: 5)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(.ultraThinMaterial)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.08), radius: 14, y: 5)
                 .padding(.horizontal, 18).padding(.bottom, 10)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
