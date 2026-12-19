@@ -17,7 +17,7 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: "旧书手账"
+        INFOPLIST_KEY_CFBundleDisplayName: "贴贴手账"
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "用于把照片贴到你的日记里。"
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen

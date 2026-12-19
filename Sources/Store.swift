@@ -5,7 +5,9 @@ final class Store: ObservableObject {
     @Published var journals: [Journal] = [] { didSet { save() } }
     @Published var liked: Set<Int> = [] { didSet { saveMeta() } }
     @Published var faved: Set<Int> = [] { didSet { saveMeta() } }
-    @Published var nickname: String = "记录者" { didSet { saveMeta() } }
+    @Published var nickname: String = "小记录家" { didSet { saveMeta() } }
+    @Published var moods: [String: String] = [:] { didSet { saveMeta() } }
+    @Published var habits: [Habit] = [] { didSet { saveMeta() } }
     private var loading = false
     private var fileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("journals.json")
@@ -21,7 +23,14 @@ final class Store: ObservableObject {
         let d = UserDefaults.standard
         liked = Set(d.array(forKey: "liked") as? [Int] ?? [])
         faved = Set(d.array(forKey: "faved") as? [Int] ?? [])
-        nickname = d.string(forKey: "nickname") ?? "记录者"
+        nickname = d.string(forKey: "nickname") ?? "小记录家"
+        moods = d.dictionary(forKey: "moods") as? [String: String] ?? [:]
+        if let data = d.data(forKey: "habits"),
+           let decoded = try? JSONDecoder().decode([Habit].self, from: data) {
+            habits = decoded
+        } else {
+            habits = [Habit(name: "喝水", emoji: "💧"), Habit(name: "运动", emoji: "🏃"), Habit(name: "读书", emoji: "📖")]
+        }
         loading = false
     }
     private func save() {
@@ -31,7 +40,9 @@ final class Store: ObservableObject {
     private func saveMeta() {
         guard !loading else { return }
         let d = UserDefaults.standard
-        d.set(Array(liked), forKey: "liked"); d.set(Array(faved), forKey: "faved"); d.set(nickname, forKey: "nickname")
+        d.set(Array(liked), forKey: "liked"); d.set(Array(faved), forKey: "faved")
+        d.set(nickname, forKey: "nickname"); d.set(moods, forKey: "moods")
+        if let data = try? JSONEncoder().encode(habits) { d.set(data, forKey: "habits") }
     }
     func binding(for id: UUID) -> Binding<Journal> {
         Binding(get: { self.journals.first(where: { $0.id == id }) ?? Journal(title: "手账") },
@@ -46,43 +57,60 @@ final class Store: ObservableObject {
     func rename(_ id: UUID, _ name: String) {
         if let i = journals.firstIndex(where: { $0.id == id }) { journals[i].title = name }
     }
+    func setMood(_ emoji: String, for date: Date = Date()) { moods[dayKey(date)] = emoji }
+    func toggleHabit(_ id: UUID) {
+        guard let i = habits.firstIndex(where: { $0.id == id }) else { return }
+        let key = dayKey(Date())
+        if habits[i].doneDates.contains(key) {
+            habits[i].doneDates.removeAll { $0 == key }
+        } else {
+            habits[i].doneDates.append(key)
+        }
+    }
     static func sample() -> Journal {
-        var j = Journal(title: "冬日散步")
-        j.paper = .lined
+        var j = Journal(title: "我的快乐手账")
+        j.paper = .pink; j.coverEmoji = "🌸"; j.coverIdx = 0
         j.elements = [
-            JournalElement(kind: .tape, x: 0.5, y: 0.10, rotation: -3, z: 1),
-            JournalElement(kind: .text, text: "冬日散步", x: 0.5, y: 0.22, z: 2, fontSize: 30),
-            JournalElement(kind: .text, text: "风把旧书页吹得很轻。\n今天只记三件小事，\n其余的，留给明天。", x: 0.5, y: 0.45, z: 3, fontSize: 17),
-            JournalElement(kind: .stamp, text: "已阅", x: 0.78, y: 0.72, rotation: -8, z: 4),
-            JournalElement(kind: .note, text: "茶 · 书 · 慢一点", x: 0.35, y: 0.82, rotation: 2, z: 5, fontSize: 15)
+            JournalElement(kind: .sticker, text: "🌈", x: 0.82, y: 0.10, z: 1, fontSize: 44),
+            JournalElement(kind: .text, text: "今天超开心！", x: 0.5, y: 0.20, z: 2, fontSize: 32, colorIdx: 0, fontStyle: 0),
+            JournalElement(kind: .text, text: "🍰 吃了小蛋糕\n📸 拍了好多照片\n💖 和朋友贴贴", x: 0.5, y: 0.45, z: 3, fontSize: 19, colorIdx: 8, fontStyle: 0),
+            JournalElement(kind: .sticker, text: "⭐", x: 0.16, y: 0.68, rotation: -12, z: 4, fontSize: 40),
+            JournalElement(kind: .note, text: "明天也要元气满满 ✨", x: 0.55, y: 0.82, rotation: -2, z: 5, fontSize: 16, colorIdx: 5)
         ]
         return j
     }
     static let templates: [TemplateItem] = [
-        .init(name: "一日三记", category: "日常记录", desc: "晨间一念 · 午后小事 · 夜里回望", users: "12.4k", free: true, paper: .lined, lines: ["一日三记", "晨间一念：", "午后小事：", "夜里回望："]),
-        .init(name: "周计划页", category: "周计划", desc: "一周七格，留白比计划多", users: "9.1k", free: true, paper: .grid, lines: ["本周", "一  二  三  四", "五  六  日", "只做最重要的三件"]),
-        .init(name: "旅行手账", category: "旅行手账", desc: "车票、街道与一顿饭", users: "18.2k", free: false, paper: .kraft, lines: ["在路上", "抵达：", "看见：", "吃到：", "想带回家的："]),
-        .init(name: "读书笔记", category: "读书笔记", desc: "摘句与批注，像旧书边注", users: "7.6k", free: true, paper: .plain, lines: ["读书笔记", "书名：", "摘一句：", "我的批注："]),
-        .init(name: "美食打卡", category: "美食打卡", desc: "一餐一页，不喧闹", users: "5.3k", free: true, paper: .lined, lines: ["今日一餐", "店名：", "味道：", "下次还来吗："]),
-        .init(name: "情绪日记", category: "情绪日记", desc: "给情绪一个安静的位置", users: "11.0k", free: false, paper: .plain, lines: ["今天的心情", "发生了什么：", "身体感觉：", "想对自己说："]),
-        .init(name: "节日主题", category: "节日主题", desc: "节气与纪念日索引页", users: "4.8k", free: true, paper: .kraft, lines: ["这一天", "日期：", "和谁一起：", "留一句："]),
-        .init(name: "晨间页", category: "日常记录", desc: "醒来先写三行", users: "6.9k", free: true, paper: .grid, lines: ["晨间页", "梦：", "今天想慢一点的是："])
+        .init(name: "每日心情", category: "日常记录", desc: "心情+三件小事", users: "32.4k", free: true, paper: .pink, lines: ["今天的心情 💖", "开心的事：", "好吃的：", "想夸夸自己："], emoji: "💖", colorIdx: 0),
+        .init(name: "周计划", category: "周计划", desc: "一周安排一目了然", users: "21.1k", free: true, paper: .sky, lines: ["本周计划 📅", "周一～周三：", "周四～周五：", "周末快乐："], emoji: "📅", colorIdx: 4),
+        .init(name: "旅行日记", category: "旅行手账", desc: "照片车票全贴上", users: "28.2k", free: false, paper: .lemon, lines: ["出发啦 ✈️", "到了：", "最好看的风景：", "最好吃的："], emoji: "✈️", colorIdx: 2),
+        .init(name: "追剧笔记", category: "读书笔记", desc: "名场面和台词", users: "17.6k", free: true, paper: .lilac, lines: ["追剧中 🎬", "剧名：", "名场面：", "最爱台词："], emoji: "🎬", colorIdx: 5),
+        .init(name: "探店打卡", category: "美食打卡", desc: "好吃的都记下", users: "25.3k", free: true, paper: .dots, lines: ["探店啦 🍰", "店名：", "必点：", "评分 ⭐⭐⭐⭐⭐"], emoji: "🍰", colorIdx: 1),
+        .init(name: "情绪树洞", category: "情绪日记", desc: "把不开心写出来", users: "19.0k", free: false, paper: .mint, lines: ["树洞时间 🌿", "发生了什么：", "我的感受：", "抱抱自己："], emoji: "🌿", colorIdx: 3),
+        .init(name: "生日派对", category: "节日主题", desc: "愿望和礼物清单", users: "14.8k", free: true, paper: .hearts, lines: ["生日快乐 🎂", "愿望清单：", "收到的礼物：", "和谁一起："], emoji: "🎂", colorIdx: 0),
+        .init(name: "学习打卡", category: "日常记录", desc: "每天进步一点点", users: "16.9k", free: true, paper: .grid, lines: ["学习打卡 📚", "今天学了：", "难点：", "奖励自己："], emoji: "📚", colorIdx: 4),
+        .init(name: "健身记录", category: "日常记录", desc: "汗水和成就感", users: "12.5k", free: true, paper: .mint, lines: ["动起来 💪", "项目：", "时长：", "身体感觉："], emoji: "💪", colorIdx: 3),
+        .init(name: "购物清单", category: "周计划", desc: "想买的都在这", users: "11.2k", free: true, paper: .stars, lines: ["购物车 🛍️", "必需品：", "心愿单：", "预算："], emoji: "🛍️", colorIdx: 2)
     ]
     static let posts: [DiscoverPost] = [
-        .init(id: 1, title: "在旧书店待了一下午", author: "青禾", body: "只买了一本旧诗集，纸页有阳光的味道。把收据贴在这一页，像一张小小的书签。", tag: "日常记录", likes: 128),
-        .init(id: 2, title: "京都的雨与车站", author: "远山", body: "雨下得很克制。车站的木椅、热茶、和一页没写完的计划。", tag: "旅行手账", likes: 256),
-        .init(id: 3, title: "读完《山月记》", author: "阿棠", body: "摘了三句，批注比原文还长。旧书的边注原来就是最早的手账。", tag: "读书笔记", likes: 97),
-        .init(id: 4, title: "一周只做三件事", author: "林晚", body: "把周计划删到只剩三件，反而都做完了。留白不是偷懒。", tag: "周计划", likes: 184),
-        .init(id: 5, title: "巷口的面馆", author: "小满", body: "汤头清，葱花少。老板记得我不要香菜，这就够记一页了。", tag: "美食打卡", likes: 76)
+        .init(id: 1, title: "樱花季手账大公开", author: "桃子汽水", body: "粉色系拼贴太治愈了！贴纸+照片+花字，一页搞定春天。", tag: "日常记录", likes: 1284, emoji: "🌸", colorIdx: 0),
+        .init(id: 2, title: "成都三天吃喝手账", author: "干饭小分队", body: "火锅串串冰粉全贴上了，探店模板真的好用，评分都标好了。", tag: "美食打卡", likes: 2561, emoji: "🍲", colorIdx: 1),
+        .init(id: 3, title: "坚持打卡30天啦", author: "早起的鸟", body: "习惯打卡连续30天，成就感爆棚！心情日历也满满当当。", tag: "日常记录", likes: 973, emoji: "🏆", colorIdx: 2),
+        .init(id: 4, title: "海边旅行拼贴页", author: "浪花朵朵", body: "照片拼贴+贝壳贴纸+蓝色背景纸，夏天一下子就回来了。", tag: "旅行手账", likes: 1840, emoji: "🏖️", colorIdx: 4),
+        .init(id: 5, title: "我的追剧手账本", author: "剧迷小圆", body: "每一集都记名场面，追完一整本都是回忆，太有仪式感了。", tag: "读书笔记", likes: 761, emoji: "🎬", colorIdx: 5),
+        .init(id: 6, title: "生日派对记录页", author: "蛋糕侠", body: "愿望清单实现了两个！把礼物照片都贴上去了，幸福感拉满。", tag: "节日主题", likes: 1102, emoji: "🎂", colorIdx: 0)
     ]
     func applyTemplate(_ t: TemplateItem) -> Journal {
         var j = Journal(title: t.name)
-        j.paper = t.paper
-        var els: [JournalElement] = [JournalElement(kind: .tape, x: 0.5, y: 0.08, rotation: -2, z: 1)]
+        j.paper = t.paper; j.coverEmoji = t.emoji; j.coverIdx = t.colorIdx
+        var els: [JournalElement] = [
+            JournalElement(kind: .sticker, text: t.emoji, x: 0.84, y: 0.09, rotation: 8, z: 1, fontSize: 44),
+            JournalElement(kind: .sticker, text: "✨", x: 0.14, y: 0.14, z: 1, fontSize: 30)
+        ]
         for (i, line) in t.lines.enumerated() {
-            els.append(JournalElement(kind: .text, text: line, x: 0.5, y: 0.20 + Double(i) * 0.15, z: i + 2, fontSize: i == 0 ? 28 : 17))
+            els.append(JournalElement(kind: .text, text: line, x: 0.5, y: 0.24 + Double(i) * 0.16,
+                                      z: i + 2, fontSize: i == 0 ? 30 : 19,
+                                      colorIdx: i == 0 ? t.colorIdx : 8, fontStyle: 0))
         }
-        els.append(JournalElement(kind: .stamp, text: "存档", x: 0.80, y: 0.88, rotation: -6, z: 99))
         j.elements = els
         add(j)
         return j

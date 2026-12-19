@@ -5,17 +5,45 @@ struct PaperBackground: View {
     let paper: PaperKind
     var body: some View {
         ZStack {
-            (paper == .kraft ? Theme.kraft.opacity(0.55) : Theme.paper)
+            paper.base
             Canvas { ctx, size in
-                if paper == .lined || paper == .grid {
+                switch paper {
+                case .lined, .grid:
                     var p = Path()
                     var y: CGFloat = 44
-                    while y < size.height { p.move(to: CGPoint(x: 18, y: y)); p.addLine(to: CGPoint(x: size.width - 18, y: y)); y += 30 }
+                    while y < size.height { p.move(to: CGPoint(x: 18, y: y)); p.addLine(to: CGPoint(x: size.width - 18, y: y)); y += 32 }
                     if paper == .grid {
                         var x: CGFloat = 36
-                        while x < size.width { p.move(to: CGPoint(x: x, y: 16)); p.addLine(to: CGPoint(x: x, y: size.height - 16)); x += 30 }
+                        while x < size.width { p.move(to: CGPoint(x: x, y: 16)); p.addLine(to: CGPoint(x: x, y: size.height - 16)); x += 32 }
                     }
-                    ctx.stroke(p, with: .color(Theme.ink.opacity(0.10)), lineWidth: 0.7)
+                    ctx.stroke(p, with: .color(paper.accent.opacity(0.22)), lineWidth: 1)
+                case .dots:
+                    var x: CGFloat = 24
+                    while x < size.width {
+                        var y: CGFloat = 24
+                        while y < size.height {
+                            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 6, height: 6)),
+                                     with: .color(Theme.pink.opacity(0.25)))
+                            y += 38
+                        }
+                        x += 38
+                    }
+                case .stars, .hearts:
+                    let symbol = paper == .stars ? "★" : "♥"
+                    var row = 0
+                    var y: CGFloat = 30
+                    while y < size.height {
+                        var x: CGFloat = row % 2 == 0 ? 26 : 52
+                        while x < size.width {
+                            ctx.draw(Text(symbol).font(.system(size: 15))
+                                        .foregroundColor(paper.accent.opacity(0.28)),
+                                     at: CGPoint(x: x, y: y))
+                            x += 54
+                        }
+                        y += 52; row += 1
+                    }
+                default:
+                    break
                 }
             }
         }
@@ -27,29 +55,48 @@ struct ElementContent: View {
     var body: some View {
         switch el.kind {
         case .text:
-            Text(el.text).font(el.serif ? serifFont(el.fontSize) : .system(size: el.fontSize))
-                .foregroundStyle(Theme.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 260)
+            Text(el.text)
+                .font(styledFont(el.fontSize, style: el.fontStyle))
+                .foregroundStyle(Theme.color(el.colorIdx ?? 8))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 270)
+                .shadow(color: Theme.color(el.colorIdx ?? 8).opacity(0.18), radius: 3, y: 2)
+        case .sticker:
+            Text(el.text).font(.system(size: el.fontSize))
+                .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
         case .image:
             if let data = el.imageData, let img = UIImage(data: data) {
-                Image(uiImage: img).resizable().scaledToFill().frame(width: 170, height: 170)
-                    .saturation(0.55).clipped()
-                    .overlay(Rectangle().stroke(Theme.ink.opacity(0.35), lineWidth: 1))
-                    .padding(6).background(Color.white.opacity(0.7))
-            } else { Image(systemName: "photo").foregroundStyle(Theme.sage) }
+                Image(uiImage: img).resizable().scaledToFill().frame(width: 175, height: 175)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .padding(7).background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+            } else { Image(systemName: "photo.fill").foregroundStyle(Theme.pink) }
         case .tape:
-            RoundedRectangle(cornerRadius: 2).fill(Theme.kraft.opacity(0.75)).frame(width: 120, height: 26)
-                .overlay(HStack(spacing: 8) { ForEach(0..<6, id: \.self) { _ in Circle().fill(Theme.paper.opacity(0.5)).frame(width: 4, height: 4) } })
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Theme.color(el.colorIdx).opacity(0.55))
+                .frame(width: 130, height: 32)
+                .overlay(HStack(spacing: 9) {
+                    ForEach(0..<6, id: \.self) { _ in
+                        Circle().fill(Color.white.opacity(0.65)).frame(width: 5, height: 5)
+                    }
+                })
         case .note:
-            Text(el.text).font(serifFont(el.fontSize)).foregroundStyle(Theme.ink)
-                .padding(12).background(Theme.kraft.opacity(0.35))
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.line, lineWidth: 1))
+            Text(el.text).font(styledFont(el.fontSize, style: el.fontStyle))
+                .foregroundStyle(Theme.ink)
+                .padding(14)
+                .background(Theme.softColor(el.colorIdx ?? 2))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .shadow(color: .black.opacity(0.10), radius: 6, y: 3)
         case .stamp:
-            Text(el.text).font(serifFont(15, weight: .semibold)).foregroundStyle(Theme.sage.opacity(0.85))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.sage.opacity(0.7), lineWidth: 1.2))
+            Text(el.text).font(cuteFont(15)).foregroundStyle(Theme.color(el.colorIdx))
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Color.white.opacity(0.85))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.color(el.colorIdx), lineWidth: 2))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
         case .sketch:
-            Image(systemName: "pencil.line").foregroundStyle(Theme.ink)
+            Image(systemName: "pencil.line").foregroundStyle(Theme.pink)
         }
     }
 }
@@ -66,21 +113,22 @@ struct DraggableElement: View {
         ElementContent(el: el)
             .scaleEffect(el.scale * mag)
             .rotationEffect(.degrees(el.rotation) + rot)
-            .padding(8)
-            .overlay(selected ? RoundedRectangle(cornerRadius: 4).stroke(Theme.sage, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) : nil)
+            .padding(10)
+            .overlay(selected ? RoundedRectangle(cornerRadius: 16)
+                        .stroke(Theme.pink, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) : nil)
             .position(x: el.x * canvas.width + drag.width, y: el.y * canvas.height + drag.height)
             .onTapGesture { onSelect() }
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { v in onSelect(); drag = v.translation }
                     .onEnded { v in
-                        el.x = min(0.95, max(0.05, el.x + v.translation.width / canvas.width))
-                        el.y = min(0.96, max(0.04, el.y + v.translation.height / canvas.height))
+                        el.x = min(0.96, max(0.04, el.x + v.translation.width / canvas.width))
+                        el.y = min(0.97, max(0.03, el.y + v.translation.height / canvas.height))
                         drag = .zero
                     }
                     .simultaneously(with: MagnificationGesture()
                         .onChanged { mag = $0 }
-                        .onEnded { el.scale = min(3, max(0.3, el.scale * $0)); mag = 1 })
+                        .onEnded { el.scale = min(3.5, max(0.25, el.scale * $0)); mag = 1 })
                     .simultaneously(with: RotationGesture()
                         .onChanged { rot = $0 }
                         .onEnded { el.rotation += $0.degrees; rot = .zero })
@@ -88,16 +136,25 @@ struct DraggableElement: View {
     }
 }
 
+let stickerGroups: [(String, [String])] = [
+    ("可爱", ["🐱", "🐰", "🐻", "🐼", "🦊", "🐶", "🐷", "🐸", "🦄", "🐥", "🦋", "🐳"]),
+    ("食物", ["🍰", "🍓", "🍒", "🧋", "🍦", "🍩", "🍑", "🍇", "🍕", "🍔", "☕", "🍮"]),
+    ("心情", ["💖", "💕", "😄", "🥰", "🤩", "😴", "🥳", "😎", "🫶", "👍", "🎉", "💯"]),
+    ("装饰", ["⭐", "🌈", "🌸", "🌻", "🍀", "✨", "🎀", "🎈", "👑", "💎", "🔮", "🪩"]),
+    ("生活", ["📸", "🎵", "📚", "✈️", "🏖️", "🎂", "🛍️", "💄", "👗", "🏀", "🎮", "🌙"])
+]
+
 struct EditorView: View {
     @Binding var journal: Journal
     @State private var selected: UUID?
-    @State private var drawing = false
-    @State private var erasing = false
+    @State private var brushMode = 0 // 0 off, 1 pen, 2 highlighter, 3 eraser
+    @State private var brushColor = 0
+    @State private var brushWidth: Double = 3
     @State private var currentStroke: [CGPoint] = []
     @State private var showText = false
-    @State private var newText = ""
     @State private var showStickers = false
     @State private var showPaper = false
+    @State private var showBrush = false
     @State private var photoItem: PhotosPickerItem?
     @State private var undoStack: [Journal] = []
     @State private var redoStack: [Journal] = []
@@ -105,6 +162,10 @@ struct EditorView: View {
     @State private var showEditText = false
     @State private var exportImage: UIImage?
     @State private var showExport = false
+    @State private var textDraft = ""
+    @State private var textColor = 0
+    @State private var textStyle = 0
+    @State private var textSize: Double = 24
 
     func snapshot() { undoStack.append(journal); if undoStack.count > 40 { undoStack.removeFirst() }; redoStack = [] }
     func addElement(_ el: JournalElement) {
@@ -113,22 +174,15 @@ struct EditorView: View {
     }
     var selectedIndex: Int? { journal.elements.firstIndex(where: { $0.id == selected }) }
 
-    var pageLabel: some View {
-        VStack {
-            Spacer()
-            HStack {
-                Spacer()
-                Text("— \(journal.page) —").font(serifFont(11)).foregroundStyle(Theme.ink.opacity(0.45))
-                Spacer()
-            }
-            .padding(.bottom, 8)
-        }
-    }
-
     @ViewBuilder
     func strokesCanvas(size: CGSize) -> some View {
         Canvas { ctx, s in
-            let all: [Stroke] = journal.strokes + (currentStroke.isEmpty ? [] : [Stroke(points: currentStroke, eraser: erasing)])
+            var all = journal.strokes
+            if !currentStroke.isEmpty {
+                all.append(Stroke(points: currentStroke, width: brushWidth,
+                                  eraser: brushMode == 3, colorIdx: brushColor,
+                                  highlighter: brushMode == 2))
+            }
             for stroke in all {
                 guard stroke.points.count > 1 else { continue }
                 var path = Path()
@@ -136,16 +190,24 @@ struct EditorView: View {
                 for pt in stroke.points.dropFirst() {
                     path.addLine(to: CGPoint(x: pt.x * s.width, y: pt.y * s.height))
                 }
-                let color: Color = stroke.eraser ? Theme.paper : Theme.ink.opacity(0.8)
-                let style = StrokeStyle(lineWidth: stroke.eraser ? 18 : stroke.width, lineCap: .round, lineJoin: .round)
-                ctx.stroke(path, with: .color(color), style: style)
+                let hl = stroke.highlighter ?? false
+                let color: Color = stroke.eraser ? journal.paper.base
+                    : Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
+                let w = stroke.eraser ? 22 : (hl ? max(stroke.width * 4, 14) : stroke.width)
+                ctx.stroke(path, with: .color(color),
+                           style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
             }
         }
-        .allowsHitTesting(drawing)
+        .allowsHitTesting(brushMode != 0)
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { v in currentStroke.append(CGPoint(x: v.location.x / size.width, y: v.location.y / size.height)) }
             .onEnded { _ in
-                if currentStroke.count > 1 { snapshot(); journal.strokes.append(Stroke(points: currentStroke, eraser: erasing)) }
+                if currentStroke.count > 1 {
+                    snapshot()
+                    journal.strokes.append(Stroke(points: currentStroke, width: brushWidth,
+                                                  eraser: brushMode == 3, colorIdx: brushColor,
+                                                  highlighter: brushMode == 2))
+                }
                 currentStroke = []
             })
     }
@@ -159,109 +221,115 @@ struct EditorView: View {
                     .zIndex(Double(el.z))
             }
             strokesCanvas(size: size)
-            pageLabel
         }
         .frame(width: size.width, height: size.height)
-        .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
-        .shadow(color: Theme.ink.opacity(0.06), radius: 4, y: 2)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Theme.pink.opacity(0.18), radius: 14, y: 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onTapGesture { if !drawing { selected = nil } }
+        .onTapGesture { if brushMode == 0 { selected = nil } }
     }
 
     @ViewBuilder
     var selectionBar: some View {
         if let i = selectedIndex {
-            HStack(spacing: 18) {
-                if journal.elements[i].kind == .text || journal.elements[i].kind == .note || journal.elements[i].kind == .stamp {
-                    Button { editingText = journal.elements[i].text; showEditText = true } label: { Label("改字", systemImage: "pencil") }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 16) {
+                    if journal.elements[i].kind == .text || journal.elements[i].kind == .note {
+                        barButton("改字", "pencil") { editingText = journal.elements[i].text; showEditText = true }
+                        barButton("换色", "paintpalette.fill") {
+                            snapshot()
+                            journal.elements[i].colorIdx = ((journal.elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
+                        }
+                        barButton("字体", "textformat") {
+                            snapshot()
+                            journal.elements[i].fontStyle = ((journal.elements[i].fontStyle ?? 0) + 1) % fontStyleNames.count
+                        }
+                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.elements[i].fontSize += 3 }
+                        barButton("缩小", "minus.magnifyingglass") {
+                            snapshot(); journal.elements[i].fontSize = max(11, journal.elements[i].fontSize - 3)
+                        }
+                    }
+                    barButton("复制", "doc.on.doc.fill") {
+                        var copy = journal.elements[i]
+                        copy.id = UUID(); copy.x = min(0.9, copy.x + 0.07); copy.y = min(0.92, copy.y + 0.05)
+                        addElement(copy)
+                    }
+                    barButton("上移", "arrow.up.circle.fill") { snapshot(); journal.elements[i].z += 10 }
+                    barButton("下移", "arrow.down.circle.fill") { snapshot(); journal.elements[i].z -= 10 }
+                    barButton("删除", "trash.fill") { snapshot(); journal.elements.remove(at: i); selected = nil }
                 }
-                Button { snapshot(); journal.elements[i].z += 10 } label: { Label("上移", systemImage: "arrow.up") }
-                Button { snapshot(); journal.elements[i].z -= 10 } label: { Label("下移", systemImage: "arrow.down") }
-                Button(role: .destructive) { snapshot(); journal.elements.remove(at: i); selected = nil } label: { Label("删除", systemImage: "trash") }
+                .padding(.horizontal, 16)
             }
-            .font(.system(size: 13)).foregroundStyle(Theme.ink)
             .padding(.vertical, 8)
+        }
+    }
+
+    func barButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.pink)
         }
     }
 
     var toolBar: some View {
         HStack(spacing: 0) {
-            tool("文字", "textformat") { newText = ""; showText = true }
+            tool("文字", "textformat", Theme.pink) { textDraft = ""; showText = true }
             PhotosPicker(selection: $photoItem, matching: .images) {
-                VStack(spacing: 3) { Image(systemName: "photo"); Text("图片").font(.system(size: 11)) }
-                    .frame(maxWidth: .infinity).foregroundStyle(Theme.ink)
+                toolLabel("照片", "photo.fill", Theme.blue)
             }
-            tool("贴纸", "seal") { showStickers = true }
-            tool(drawing ? (erasing ? "橡皮" : "画笔中") : "画笔", drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip") {
-                if !drawing { drawing = true; erasing = false }
-                else if !erasing { erasing = true }
-                else { drawing = false; erasing = false }
-            }
-            tool("背景", "doc") { showPaper = true }
+            tool("贴纸", "face.smiling.fill", Theme.yellow) { showStickers = true }
+            tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed.fill", Theme.green) { showBrush = true }
+            tool("背景", "paintpalette.fill", Theme.purple) { showPaper = true }
         }
         .padding(.vertical, 10)
+        .background(Color.white)
+    }
+
+    func toolLabel(_ title: String, _ icon: String, _ color: Color) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 21)).foregroundStyle(color)
+            Text(title).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.ink)
+        }.frame(maxWidth: .infinity)
+    }
+    func tool(_ title: String, _ icon: String, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) { toolLabel(title, icon, color) }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
-                let w: CGFloat = min(geo.size.width - 28, (geo.size.height - 16) * 0.707)
-                canvasView(size: CGSize(width: w, height: w / 0.707))
+                let w: CGFloat = min(geo.size.width - 24, (geo.size.height - 12) * 0.75)
+                canvasView(size: CGSize(width: w, height: w / 0.75))
             }
             selectionBar
-            Divider().overlay(Theme.line)
             toolBar
         }
-        .background(Theme.paper.ignoresSafeArea())
+        .background(Theme.cream.ignoresSafeArea())
         .navigationTitle(journal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { if let last = undoStack.popLast() { redoStack.append(journal); journal = last } } label: { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(undoStack.isEmpty)
-                Button { if let next = redoStack.popLast() { undoStack.append(journal); journal = next } } label: { Image(systemName: "arrow.uturn.forward") }
-                    .disabled(redoStack.isEmpty)
-                Button { exportImage = renderExport(); showExport = exportImage != nil } label: { Image(systemName: "square.and.arrow.up") }
-                    .accessibilityLabel("导出")
+                Button { if let last = undoStack.popLast() { redoStack.append(journal); journal = last } } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                }.disabled(undoStack.isEmpty)
+                Button { if let next = redoStack.popLast() { undoStack.append(journal); journal = next } } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                }.disabled(redoStack.isEmpty)
+                Button { exportImage = renderExport(); showExport = exportImage != nil } label: {
+                    Image(systemName: "square.and.arrow.up.fill")
+                }.accessibilityLabel("导出分享")
             }
         }
-        .tint(Theme.ink)
-        .alert("添加文字", isPresented: $showText) {
-            TextField("写点什么", text: $newText)
-            Button("取消", role: .cancel) {}
-            Button("贴上") { if !newText.isEmpty { addElement(JournalElement(kind: .text, text: newText, y: 0.4, fontSize: 20)) } }
-        }
+        .sheet(isPresented: $showText) { textSheet }
+        .sheet(isPresented: $showStickers) { stickerSheet }
+        .sheet(isPresented: $showPaper) { paperSheet }
+        .sheet(isPresented: $showBrush) { brushSheet }
         .alert("修改文字", isPresented: $showEditText) {
             TextField("文字", text: $editingText)
             Button("取消", role: .cancel) {}
             Button("保存") { if let i = selectedIndex { snapshot(); journal.elements[i].text = editingText } }
         }
-        .confirmationDialog("贴纸（克制使用）", isPresented: $showStickers) {
-            Button("窄胶带") { addElement(JournalElement(kind: .tape, y: 0.15, rotation: -3)) }
-            Button("便签") { addElement(JournalElement(kind: .note, text: "记一笔", y: 0.6, fontSize: 15)) }
-            Button("印章 · 已阅") { addElement(JournalElement(kind: .stamp, text: "已阅", x: 0.75, y: 0.75, rotation: -8)) }
-            Button("印章 · 存档") { addElement(JournalElement(kind: .stamp, text: "存档", x: 0.75, y: 0.75, rotation: 5)) }
-            Button("取消", role: .cancel) {}
-        }
-        .confirmationDialog("背景纸", isPresented: $showPaper) {
-            ForEach(PaperKind.allCases) { p in
-                Button(p.rawValue) { snapshot(); journal.paper = p }
-            }
-            Button("取消", role: .cancel) {}
-        }
-        .sheet(isPresented: $showExport) {
-            if let img = exportImage {
-                VStack(spacing: 16) {
-                    Image(uiImage: img).resizable().scaledToFit()
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, lineWidth: 1))
-                    ShareLink(item: Image(uiImage: img), preview: SharePreview(journal.title, image: Image(uiImage: img))) {
-                        Text("分享图片").frame(maxWidth: .infinity).frame(height: 44)
-                            .foregroundStyle(Theme.paper).background(Theme.ink)
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                    }
-                }.padding(16).background(Theme.paper)
-            }
-        }
+        .sheet(isPresented: $showExport) { exportSheet }
         .onChange(of: photoItem) { _, item in
             Task {
                 if let data = try? await item?.loadTransferable(type: Data.self) {
@@ -270,23 +338,230 @@ struct EditorView: View {
             }
         }
     }
+
+    var textSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    TextField("写点什么…", text: $textDraft, axis: .vertical)
+                        .font(styledFont(textSize, style: textStyle))
+                        .foregroundStyle(Theme.color(textColor))
+                        .padding(16).background(Theme.cream)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    Text("字体").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    HStack(spacing: 8) {
+                        ForEach(Array(fontStyleNames.enumerated()), id: \.offset) { idx, name in
+                            Button(name) { textStyle = idx }
+                                .font(styledFont(15, style: idx))
+                                .padding(.horizontal, 14).frame(height: 38)
+                                .foregroundStyle(textStyle == idx ? .white : Theme.ink)
+                                .background(textStyle == idx ? Theme.pink : Theme.cream)
+                                .clipShape(Capsule())
+                        }
+                    }
+                    Text("颜色").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    HStack(spacing: 10) {
+                        ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
+                            Button { textColor = idx } label: {
+                                Circle().fill(c).frame(width: 34, height: 34)
+                                    .overlay(Circle().stroke(Theme.ink.opacity(textColor == idx ? 0.5 : 0), lineWidth: 2.5))
+                            }
+                        }
+                    }
+                    HStack {
+                        Text("字号 \(Int(textSize))").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                        Slider(value: $textSize, in: 14...44, step: 1).tint(Theme.pink)
+                    }
+                    Button("贴到手账上 💖") {
+                        if !textDraft.isEmpty {
+                            addElement(JournalElement(kind: .text, text: textDraft, y: 0.4,
+                                                      fontSize: textSize, colorIdx: textColor, fontStyle: textStyle))
+                        }
+                        showText = false
+                    }
+                    .font(cuteFont(17)).frame(maxWidth: .infinity).frame(height: 52)
+                    .foregroundStyle(.white).background(Theme.pink)
+                    .clipShape(RoundedRectangle(cornerRadius: 26))
+                    Button("做成便签贴纸") {
+                        if !textDraft.isEmpty {
+                            addElement(JournalElement(kind: .note, text: textDraft, y: 0.6,
+                                                      fontSize: min(textSize, 20), colorIdx: textColor, fontStyle: textStyle))
+                        }
+                        showText = false
+                    }
+                    .font(cuteFont(15)).frame(maxWidth: .infinity).frame(height: 46)
+                    .foregroundStyle(Theme.pink).background(Theme.softColor(0))
+                    .clipShape(RoundedRectangle(cornerRadius: 23))
+                }
+                .padding(20)
+            }
+            .background(Color.white)
+            .navigationTitle("添加文字").navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    var stickerSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(Array(stickerGroups.enumerated()), id: \.offset) { _, group in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(group.0).font(cuteFont(16)).foregroundStyle(Theme.ink)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
+                                ForEach(group.1, id: \.self) { s in
+                                    Button {
+                                        addElement(JournalElement(kind: .sticker, text: s,
+                                                                  x: Double.random(in: 0.25...0.75),
+                                                                  y: Double.random(in: 0.25...0.7),
+                                                                  rotation: Double.random(in: -12...12),
+                                                                  fontSize: 46))
+                                        showStickers = false
+                                    } label: {
+                                        Text(s).font(.system(size: 34)).frame(maxWidth: .infinity).frame(height: 54)
+                                            .background(Theme.cream).clipShape(RoundedRectangle(cornerRadius: 16))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text("胶带").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    HStack(spacing: 10) {
+                        ForEach(0..<6, id: \.self) { idx in
+                            Button {
+                                addElement(JournalElement(kind: .tape, y: 0.15, rotation: -4, colorIdx: idx))
+                                showStickers = false
+                            } label: {
+                                RoundedRectangle(cornerRadius: 8).fill(Theme.palette[idx].opacity(0.55))
+                                    .frame(maxWidth: .infinity).frame(height: 30)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color.white)
+            .navigationTitle("贴纸库").navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    var paperSheet: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14),
+                                    GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                    ForEach(PaperKind.allCases) { p in
+                        Button { snapshot(); journal.paper = p; showPaper = false } label: {
+                            VStack(spacing: 8) {
+                                PaperBackground(paper: p)
+                                    .aspectRatio(0.75, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                                    .overlay(RoundedRectangle(cornerRadius: 16)
+                                        .stroke(journal.paper == p ? Theme.pink : Color.clear, lineWidth: 3))
+                                Text(p.rawValue).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color.white)
+            .navigationTitle("背景纸").navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    var brushSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 10) {
+                    brushModeButton("画笔", "pencil.tip", 1)
+                    brushModeButton("荧光笔", "highlighter", 2)
+                    brushModeButton("橡皮", "eraser.fill", 3)
+                    brushModeButton("关闭", "xmark.circle.fill", 0)
+                }
+                Text("颜色").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                HStack(spacing: 10) {
+                    ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
+                        Button { brushColor = idx; if brushMode == 0 || brushMode == 3 { brushMode = 1 } } label: {
+                            Circle().fill(c).frame(width: 36, height: 36)
+                                .overlay(Circle().stroke(Theme.ink.opacity(brushColor == idx ? 0.5 : 0), lineWidth: 2.5))
+                        }
+                    }
+                }
+                HStack {
+                    Text("粗细").font(cuteFont(16)).foregroundStyle(Theme.ink)
+                    Slider(value: $brushWidth, in: 1...10, step: 0.5).tint(Theme.green)
+                }
+                Button("清空涂鸦") { snapshot(); journal.strokes = [] }
+                    .font(cuteFont(15)).foregroundStyle(Theme.pink)
+                Spacer()
+            }
+            .padding(20)
+            .background(Color.white)
+            .navigationTitle("涂鸦").navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.height(340)])
+    }
+
+    func brushModeButton(_ title: String, _ icon: String, _ mode: Int) -> some View {
+        Button { brushMode = mode; if mode == 0 { showBrush = false } } label: {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 22))
+                Text(title).font(.system(size: 12, weight: .bold))
+            }
+            .frame(maxWidth: .infinity).frame(height: 64)
+            .foregroundStyle(brushMode == mode ? .white : Theme.ink)
+            .background(brushMode == mode ? Theme.green : Theme.cream)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+        }
+    }
+
+    @ViewBuilder
+    var exportSheet: some View {
+        if let img = exportImage {
+            VStack(spacing: 16) {
+                Image(uiImage: img).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .shadow(color: Theme.pink.opacity(0.2), radius: 12, y: 6)
+                ShareLink(item: Image(uiImage: img),
+                          preview: SharePreview(journal.title, image: Image(uiImage: img))) {
+                    Label("分享图片", systemImage: "square.and.arrow.up.fill")
+                        .font(cuteFont(17)).frame(maxWidth: .infinity).frame(height: 52)
+                        .foregroundStyle(.white).background(Theme.pink)
+                        .clipShape(RoundedRectangle(cornerRadius: 26))
+                }
+            }.padding(20).background(Theme.cream)
+        }
+    }
+
     @MainActor func renderExport() -> UIImage? {
-        let size = CGSize(width: 595, height: 842)
+        let size = CGSize(width: 750, height: 1000)
         let view = ZStack {
             PaperBackground(paper: journal.paper)
             ForEach(journal.elements.sorted(by: { $0.z < $1.z })) { el in
-                ElementContent(el: el).scaleEffect(el.scale * 1.6).rotationEffect(.degrees(el.rotation))
+                ElementContent(el: el).scaleEffect(el.scale * 1.9).rotationEffect(.degrees(el.rotation))
                     .position(x: el.x * size.width, y: el.y * size.height)
+            }
+            Canvas { ctx, s in
+                for stroke in journal.strokes where stroke.points.count > 1 {
+                    var path = Path()
+                    path.move(to: CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height))
+                    for pt in stroke.points.dropFirst() {
+                        path.addLine(to: CGPoint(x: pt.x * s.width, y: pt.y * s.height))
+                    }
+                    let hl = stroke.highlighter ?? false
+                    let color: Color = stroke.eraser ? journal.paper.base
+                        : Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
+                    let w = stroke.eraser ? 44 : (hl ? max(stroke.width * 8, 28) : stroke.width * 2)
+                    ctx.stroke(path, with: .color(color),
+                               style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
+                }
             }
         }.frame(width: size.width, height: size.height)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         return renderer.uiImage
-    }
-    func tool(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 3) { Image(systemName: icon); Text(title).font(.system(size: 11)) }
-                .frame(maxWidth: .infinity).foregroundStyle(Theme.ink)
-        }
     }
 }
