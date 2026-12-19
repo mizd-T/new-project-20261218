@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import ImageIO
 
 struct PaperBackground: View, Equatable {
     let paper: PaperKind
@@ -205,124 +206,148 @@ struct ElementContent: View, Equatable {
     }
 }
 
-// 照片只解码一次并缓存，避免每次视图重建都重新解码 JPEG 造成卡顿
+// 照片全局缓存：同步取图、无占位闪烁、降采样，视图重建也不重解码
+final class PhotoCache {
+    static let shared = PhotoCache()
+    private let cache = NSCache<NSString, UIImage>()
+    func image(for data: Data) -> UIImage? {
+        let key = "\(data.count)-\(data.prefix(64).hashValue)-\(data.suffix(64).hashValue)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return UIImage(data: data) }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: 700,
+                                     kCGImageSourceCreateThumbnailWithTransform: true]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        let img = UIImage(cgImage: cg)
+        cache.setObject(img, forKey: key)
+        return img
+    }
+}
+
 struct CachedPhoto: View {
     let data: Data
-    @State private var image: UIImage?
     var body: some View {
         Group {
-            if let image {
+            if let image = PhotoCache.shared.image(for: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Theme.cream.overlay(Image(systemName: "photo.fill").foregroundStyle(Theme.primary))
             }
         }
         .clipped()
-        .onAppear { if image == nil { image = UIImage(data: data) } }
-        .onChange(of: data.count) { _, _ in image = UIImage(data: data) }
     }
 }
 
+// 单一数据源拖拽：
+// - 元素是值类型快照，不用 Binding（旧版 commit 分别写 x/y 两次整本替换，中间帧位置跳变）
+// - 拖动中只改 @GestureState 一个偏移，不写数据、不改选中、不触发父视图重渲染
+// - 松手一次性提交完整元素（位置+缩放+旋转一起），且禁用隐式动画，提交帧与手势帧位置一致，无重影
+// - 尺寸按种类确定性计算，不用 GeometryReader 测量反馈（旧版测量回写引发框尺寸跳变）
+// - 无入场 pop 动画（旧版身份重建时会重播缩放/透明度，看起来像闪烁双影）
 struct DraggableElement: View {
-    @Binding var el: JournalElement
+    let el: JournalElement
     let canvas: CGSize
     let selected: Bool
     let onSelect: () -> Void
-    @State private var drag = CGSize.zero
-    @State private var popped = false
-    @State private var mag: CGFloat = 1
-    @State private var rot: Angle = .zero
-    @State private var contentSize = CGSize.zero
+    let onCommit: (JournalElement) -> Void
 
-    // 旋转+缩放后的包围盒半宽/半高，用于把元素限制在画布内
-    func halfExtents(scale: Double, rotation: Double) -> CGSize {
-        let w = contentSize.width * CGFloat(scale)
-        let h = contentSize.height * CGFloat(scale)
-        let r = rotation * Double.pi / 180
-        let c = CGFloat(abs(cos(r))), sn = CGFloat(abs(sin(r)))
-        return CGSize(width: (w * c + h * sn) / 2, height: (w * sn + h * c) / 2)
+    @GestureState private var dragT: CGSize = .zero
+    @GestureState private var mag: CGFloat = 1
+    @GestureState private var rot: Angle = .zero
+
+    static func contentSize(_ el: JournalElement) -> CGSize {
+        switch el.kind {
+        case .image: return CGSize(width: 189, height: 189)
+        case .tape: return CGSize(width: 130, height: 32)
+        case .sticker: return CGSize(width: el.fontSize, height: el.fontSize)
+        case .text:
+            let w = ElementContent.textWidth(el)
+            let lines = max(1, ceil(CGFloat(el.text.count) * CGFloat(el.fontSize) * 0.62 / max(w, 1)))
+            return CGSize(width: w, height: CGFloat(el.fontSize) * 1.25 * lines)
+        case .note:
+            let w = min(240, max(90, CGFloat(el.text.count) * CGFloat(el.fontSize) * 0.7 + 28))
+            return CGSize(width: w, height: CGFloat(el.fontSize) * 1.3 + 28)
+        case .stamp:
+            return CGSize(width: CGFloat(el.text.count) * 16 + 24, height: 36)
+        case .sketch: return CGSize(width: 40, height: 40)
+        }
     }
-    func clampedCenter(_ pt: CGPoint, scale: Double, rotation: Double) -> CGPoint {
-        let half = halfExtents(scale: scale, rotation: rotation)
-        let loX = min(half.width, canvas.width / 2)
-        let hiX = max(canvas.width - half.width, canvas.width / 2)
-        let loY = min(half.height, canvas.height / 2)
-        let hiY = max(canvas.height - half.height, canvas.height / 2)
+
+    func clamped(_ pt: CGPoint, scale: Double, rotation: Double) -> CGPoint {
+        let cs = Self.contentSize(el)
+        let w = cs.width * CGFloat(scale), h = cs.height * CGFloat(scale)
+        let r = rotation * Double.pi / 180
+        let halfW = (w * CGFloat(abs(cos(r))) + h * CGFloat(abs(sin(r)))) / 2
+        let halfH = (w * CGFloat(abs(sin(r))) + h * CGFloat(abs(cos(r)))) / 2
+        let loX = min(halfW, canvas.width / 2), hiX = max(canvas.width - halfW, canvas.width / 2)
+        let loY = min(halfH, canvas.height / 2), hiY = max(canvas.height - halfH, canvas.height / 2)
         return CGPoint(x: min(max(pt.x, loX), hiX), y: min(max(pt.y, loY), hiY))
     }
-    var center: CGPoint { CGPoint(x: el.x * canvas.width, y: el.y * canvas.height) }
-    func commitCenter(_ pt: CGPoint) {
-        el.x = Double(pt.x / canvas.width)
-        el.y = Double(pt.y / canvas.height)
+
+    var baseCenter: CGPoint { CGPoint(x: el.x * canvas.width, y: el.y * canvas.height) }
+    var liveScale: Double { min(3.5, max(0.25, el.scale * Double(mag))) }
+    var liveRotation: Double { el.rotation + rot.degrees }
+    var liveCenter: CGPoint {
+        clamped(CGPoint(x: baseCenter.x + dragT.width,
+                        y: baseCenter.y + dragT.height),
+                scale: liveScale, rotation: liveRotation)
+    }
+
+    func commit(translation: CGSize, mag: CGFloat, rot: Angle) {
+        var e = el
+        e.scale = min(3.5, max(0.25, el.scale * Double(mag)))
+        e.rotation = el.rotation + rot.degrees
+        let c = clamped(CGPoint(x: baseCenter.x + translation.width,
+                                y: baseCenter.y + translation.height),
+                        scale: e.scale, rotation: e.rotation)
+        e.x = Double(c.x / canvas.width)
+        e.y = Double(c.y / canvas.height)
+        onCommit(e)
     }
 
     var body: some View {
         ElementContent(el: el).equatable()
-            // 选中框挂在内容上、随缩放旋转一起变换，永远贴合对齐（不再 padding 撑大）
             .overlay {
                 if selected {
                     RoundedRectangle(cornerRadius: 10)
                         .stroke(Theme.primary.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                         .padding(-6)
-                    GeometryReader { g in
-                        ForEach(Array([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].enumerated()), id: \.offset) { _, pt in
-                            Circle().fill(Color.white)
-                                .overlay(Circle().stroke(Theme.primary, lineWidth: 2))
-                                .frame(width: 11, height: 11)
-                                .position(x: pt.0 * g.size.width + (pt.0 == 0 ? -6 : 6),
-                                          y: pt.1 * g.size.height + (pt.1 == 0 ? -6 : 6))
-                                .shadow(color: Color.black.opacity(0.12), radius: 2, y: 1)
-                        }
-                    }
+                        .overlay(alignment: .topLeading) { handle.offset(x: -11, y: -11) }
+                        .overlay(alignment: .topTrailing) { handle.offset(x: 11, y: -11) }
+                        .overlay(alignment: .bottomLeading) { handle.offset(x: -11, y: 11) }
+                        .overlay(alignment: .bottomTrailing) { handle.offset(x: 11, y: 11) }
                 }
             }
-            .scaleEffect(el.scale * mag * (popped ? 1 : 0.3))
-            .rotationEffect(.degrees(el.rotation) + rot)
-            .opacity(popped ? 1 : 0)
-            .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { popped = true } }
-            .background {
-                GeometryReader { g in
-                    Color.clear
-                        .onAppear { contentSize = g.size }
-                        .onChange(of: g.size) { _, new in contentSize = new }
-                }
-            }
+            .compositingGroup()
+            .scaleEffect(liveScale)
+            .rotationEffect(.degrees(liveRotation))
             .contentShape(Rectangle().inset(by: -10))
-            .position(x: center.x + drag.width, y: center.y + drag.height)
+            .position(liveCenter)
+            .transaction { $0.animation = nil }
             .gesture(
-                // 全局坐标系：本地坐标会随元素移动而漂移，是拖动跳变/顿挫的根源
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { v in
-                        if !selected { onSelect() }
-                        let target = clampedCenter(
-                            CGPoint(x: center.x + v.translation.width,
-                                    y: center.y + v.translation.height),
-                            scale: el.scale, rotation: el.rotation)
-                        drag = CGSize(width: target.x - center.x, height: target.y - center.y)
-                    }
+                    .updating($dragT) { v, state, _ in state = v.translation }
                     .onEnded { v in
-                        if abs(v.translation.width) > 0.5 || abs(v.translation.height) > 0.5 {
-                            commitCenter(clampedCenter(
-                                CGPoint(x: center.x + v.translation.width,
-                                        y: center.y + v.translation.height),
-                                scale: el.scale, rotation: el.rotation))
+                        if abs(v.translation.width) > 0.5 || abs(v.translation.height) > 0.5
+                            || mag != 1 || rot != .zero {
+                            commit(translation: v.translation, mag: mag, rot: rot)
                         }
-                        drag = .zero
                         onSelect()
                     }
                     .simultaneously(with: MagnificationGesture()
-                        .onChanged { mag = $0 }
-                        .onEnded {
-                            el.scale = min(3.5, max(0.25, el.scale * $0)); mag = 1
-                            commitCenter(clampedCenter(center, scale: el.scale, rotation: el.rotation))
-                        })
+                        .updating($mag) { v, state, _ in state = v })
                     .simultaneously(with: RotationGesture()
-                        .onChanged { rot = $0 }
-                        .onEnded {
-                            el.rotation += $0.degrees; rot = .zero
-                            commitCenter(clampedCenter(center, scale: el.scale, rotation: el.rotation))
-                        })
+                        .updating($rot) { v, state, _ in state = v })
             )
+            .onTapGesture { onSelect() }
+    }
+
+    var handle: some View {
+        Circle().fill(Color.white)
+            .overlay(Circle().stroke(Theme.primary, lineWidth: 2))
+            .frame(width: 11, height: 11)
     }
 }
 
@@ -368,18 +393,12 @@ struct EditorView: View {
         snapshot(); var e = el; e.z = (journal.pages[pageIndex].elements.map(\.z).max() ?? 0) + 1
         journal.pages[pageIndex].elements.append(e); selected = e.id
     }
-    func elementBinding(_ id: UUID) -> Binding<JournalElement> {
-        let jb = $journal
+    // 一次性提交完整元素，无动画事务，避免中间帧
+    func commitElement(_ e: JournalElement) {
         let pi = min(pageIndex, journal.pages.count - 1)
-        return Binding(
-            get: { jb.wrappedValue.pages[pi].elements.first(where: { $0.id == id }) ?? JournalElement(kind: .text) },
-            set: { new in
-                var j = jb.wrappedValue
-                if let i = j.pages[pi].elements.firstIndex(where: { $0.id == id }) {
-                    j.pages[pi].elements[i] = new
-                    jb.wrappedValue = j
-                }
-            })
+        guard let i = journal.pages[pi].elements.firstIndex(where: { $0.id == e.id }) else { return }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { journal.pages[pi].elements[i] = e }
     }
     var selectedIndex: Int? { journal.pages[pageIndex].elements.firstIndex(where: { $0.id == selected }) }
     func clampPage() {
@@ -460,7 +479,10 @@ struct EditorView: View {
                 .zIndex(0)
             strokesCanvas(size: size).zIndex(1)
             ForEach(journal.pages[min(pageIndex, journal.pages.count - 1)].elements) { el in
-                DraggableElement(el: elementBinding(el.id), canvas: size, selected: selected == el.id) { if selected != el.id { selected = el.id } }
+                DraggableElement(el: el, canvas: size, selected: selected == el.id,
+                                 onSelect: { if selected != el.id { selected = el.id } },
+                                 onCommit: commitElement)
+                    .id(el.id)
                     .zIndex(10 + Double(max(0, el.z)))
             }
         }
@@ -645,8 +667,6 @@ struct EditorView: View {
                 selectionBar
             }
             .padding(.bottom, 72)
-            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: selected)
-            .animation(.spring(response: 0.45, dampingFraction: 0.7), value: brushMode)
         }
         .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(Theme.cream, for: .navigationBar)
