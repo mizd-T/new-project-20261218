@@ -4,31 +4,34 @@ import SwiftUI
 struct VintageJournalApp: App {
     @StateObject private var store = Store()
     var body: some Scene {
-        WindowGroup { ContentView().environmentObject(store).tint(Theme.pink) }
+        WindowGroup { ContentView().environmentObject(store).tint(Theme.primary) }
     }
 }
 
 struct ContentView: View {
     var body: some View {
         TabView {
-            HomeView().tabItem { Label("首页", systemImage: "house.fill") }
-            TemplatesView().tabItem { Label("模板", systemImage: "square.grid.2x2.fill") }
-            CheckinView().tabItem { Label("打卡", systemImage: "checkmark.seal.fill") }
+            HomeView().tabItem { Label("首页", systemImage: "house") }
+            TemplatesView().tabItem { Label("模板", systemImage: "square.grid.2x2") }
+            CheckinView().tabItem { Label("打卡", systemImage: "checkmark.circle") }
             DiscoverView().tabItem { Label("发现", systemImage: "sparkles") }
-            ProfileView().tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
+            ProfileView().tabItem { Label("我的", systemImage: "person.crop.circle") }
         }
     }
 }
 
 struct Header: View {
-    let title: String; let sub: String; let emoji: String
+    let title: String; let sub: String; let icon: String
     var body: some View {
-        HStack(spacing: 12) {
-            Text(emoji).font(.system(size: 38))
-                .frame(width: 60, height: 60)
-                .background(Theme.softColor(0)).clipShape(Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(cuteFont(28)).foregroundStyle(Theme.ink)
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Theme.primary)
+                .frame(width: 52, height: 52)
+                .background(Theme.primarySoft)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                 Text(sub).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.sub)
             }
             Spacer()
@@ -36,7 +39,66 @@ struct Header: View {
     }
 }
 
-let moodOptions = ["😄", "🥰", "😌", "😐", "🥱", "😢", "😤", "🤩"]
+struct SectionTitle: View {
+    let title: String; var trailing: String = ""
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+            Spacer()
+            if !trailing.isEmpty {
+                Text(trailing).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.sub)
+            }
+        }
+    }
+}
+
+// 手账页小样：纸面 + 胶带 + 标题线 + 内容线 + 自绘贴纸
+struct JournalPagePreview: View {
+    let paper: PaperKind
+    let title: String
+    let lines: [String]
+    let sticker: String
+    let colorIdx: Int
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            PaperBackground(paper: paper)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(Theme.ink).lineLimit(1)
+                        Capsule().fill(Theme.primary.opacity(0.55)).frame(width: 34, height: 3)
+                    }
+                    Spacer()
+                    StickerView(kind: normalizedSticker(sticker), color: Theme.color(colorIdx), size: 30)
+                        .rotationEffect(.degrees(8))
+                }
+                ForEach(Array(lines.dropFirst().prefix(3).enumerated()), id: \.offset) { _, line in
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .stroke(Theme.sub.opacity(0.45), lineWidth: 1)
+                            .frame(width: 10, height: 10)
+                        Text(line).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.sub)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 5) {
+                    ForEach(0..<3, id: \.self) { i in
+                        Capsule().fill(Theme.line).frame(height: 4)
+                            .frame(maxWidth: i == 2 ? 40 : .infinity)
+                    }
+                }
+            }
+            .padding(14)
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Theme.color(colorIdx).opacity(0.35))
+                .frame(width: 54, height: 14)
+                .rotationEffect(.degrees(-4))
+                .offset(x: 18, y: -6)
+        }
+    }
+}
 
 struct HomeView: View {
     @EnvironmentObject var store: Store
@@ -51,29 +113,24 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Header(title: "贴贴手账", sub: dateText + " · 今天也要开心", emoji: "🌈")
+                VStack(alignment: .leading, spacing: 22) {
+                    Header(title: "贴贴手账", sub: dateText + " · 记录今天的小事", icon: "book.closed.fill")
                     moodCard
-                    HStack {
-                        Text("我的手账本").font(cuteFont(20)).foregroundStyle(Theme.ink)
-                        Spacer()
-                        Text("\(store.journals.count) 本").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.sub)
-                    }
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                    SectionTitle(title: "我的手账本", trailing: "\(store.journals.count) 本")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         ForEach(Array(store.journals.enumerated()), id: \.element.id) { idx, j in
                             journalCard(j, idx: idx)
                         }
                     }
                     Button { newName = ""; showNew = true } label: {
-                        Label("新建手账本", systemImage: "plus.circle.fill")
-                            .font(cuteFont(17)).frame(maxWidth: .infinity).frame(height: 54)
-                            .foregroundStyle(.white)
-                            .background(Theme.pink)
-                            .clipShape(RoundedRectangle(cornerRadius: 27))
-                            .shadow(color: Theme.pink.opacity(0.35), radius: 10, y: 5)
+                        Label("新建手账本", systemImage: "plus")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .frame(maxWidth: .infinity).frame(height: 52)
+                            .foregroundStyle(.white).background(Theme.primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
                     }
                 }
-                .padding(18)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
             .background(Theme.cream.ignoresSafeArea())
             .navigationBarHidden(true)
@@ -82,10 +139,10 @@ struct HomeView: View {
                 Button("取消", role: .cancel) {}
                 Button("创建") {
                     var j = Journal(title: newName.isEmpty ? "快乐日常" : newName)
-                    let emojis = ["🌸", "🍓", "⭐", "🐱", "🍰", "🌈"]
-                    j.coverEmoji = emojis[store.journals.count % emojis.count]
-                    j.coverIdx = store.journals.count % Theme.soft.count
-                    j.paper = PaperKind.allCases[store.journals.count % PaperKind.allCases.count]
+                    let covers = ["flower", "heart", "star", "cloud", "sun", "cat"]
+                    j.coverEmoji = covers[store.journals.count % covers.count]
+                    j.coverIdx = store.journals.count % 7
+                    j.paper = [.plain, .lined, .pink, .grid, .dots][store.journals.count % 5]
                     store.add(j)
                 }
             }
@@ -97,43 +154,46 @@ struct HomeView: View {
         }
     }
     var moodCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("今天心情怎么样？").font(cuteFont(17)).foregroundStyle(Theme.ink)
-            HStack(spacing: 6) {
-                ForEach(moodOptions, id: \.self) { m in
-                    Button { store.setMood(m) } label: {
-                        Text(m).font(.system(size: 26))
-                            .frame(maxWidth: .infinity).frame(height: 48)
-                            .background(store.moods[dayKey(Date())] == m ? Theme.softColor(2) : Theme.cream)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(store.moods[dayKey(Date())] == m ? Theme.yellow : Color.clear, lineWidth: 2.5))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("今天心情怎么样").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+                Spacer()
+                if let m = store.moods[dayKey(Date())], let i = Int(m), moodLabels.indices.contains(i) {
+                    Text(moodLabels[i]).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.primary)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Theme.primarySoft).clipShape(Capsule())
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<8, id: \.self) { i in
+                    Button { store.setMood("\(i)") } label: {
+                        VStack(spacing: 5) {
+                            MoodFace(index: i, size: 38, selected: store.moods[dayKey(Date())] == "\(i)")
+                            Text(moodLabels[i]).font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(store.moods[dayKey(Date())] == "\(i)" ? Theme.primary : Theme.sub)
+                        }.frame(maxWidth: .infinity)
                     }
+                    .accessibilityLabel(moodLabels[i])
                 }
             }
         }
-        .padding(16).cardStyle()
+        .padding(16).cardStyle(radius: 20)
     }
     func journalCard(_ j: Journal, idx: Int) -> some View {
         NavigationLink { EditorView(journal: store.binding(for: j.id)) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack {
-                    Theme.softColor(j.coverIdx ?? idx)
-                    VStack(spacing: 8) {
-                        Text(j.coverEmoji ?? "📔").font(.system(size: 46))
-                        Text(j.title).font(cuteFont(16)).foregroundStyle(Theme.ink)
-                            .lineLimit(2).multilineTextAlignment(.center)
-                        Text("\(j.elements.count) 个元素").font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color.white.opacity(0.8)).clipShape(Capsule())
-                    }.padding(12)
-                }
-                .aspectRatio(0.78, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                Text(j.title).font(cuteFont(15)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(j.updated.formatted(date: .abbreviated, time: .shortened))
-                    .font(.system(size: 11)).foregroundStyle(Theme.sub)
+            VStack(alignment: .leading, spacing: 10) {
+                JournalPagePreview(paper: j.paper, title: j.title,
+                                   lines: [j.title, "今天发生了什么", "贴一张照片", "写一句心情"],
+                                   sticker: j.coverEmoji ?? "heart", colorIdx: j.coverIdx ?? idx)
+                    .aspectRatio(0.82, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
+                Text(j.title).font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.ink).lineLimit(1)
+                Text("\(j.elements.count) 个元素 · \(j.updated.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.system(size: 11)).foregroundStyle(Theme.sub).lineLimit(1)
             }
+            .padding(12).cardStyle(radius: 20)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -155,30 +215,43 @@ struct TemplatesView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Header(title: "模板中心", sub: "一键套用 · 自由编辑", emoji: "🎨")
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.pink)
-                        TextField("搜索模板", text: $query).font(.system(size: 15))
+                VStack(alignment: .leading, spacing: 18) {
+                    Header(title: "模板中心", sub: "一键套用 · 自由编辑", icon: "square.grid.2x2.fill")
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.sub)
+                        TextField("搜索模板", text: $query).font(.system(size: 15)).foregroundStyle(Theme.ink)
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub.opacity(0.6))
+                            }
+                        }
                     }
-                    .padding(14).cardStyle(radius: 24)
+                    .padding(.horizontal, 14).frame(height: 48).cardStyle(radius: 14)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(cats, id: \.self) { c in
                                 Button(c) { category = c }
-                                    .font(.system(size: 13, weight: .bold)).padding(.horizontal, 14).frame(height: 36)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .padding(.horizontal, 14).frame(height: 36)
                                     .foregroundStyle(category == c ? .white : Theme.ink)
-                                    .background(category == c ? Theme.pink : Color.white)
+                                    .background(category == c ? Theme.primary : Color.white)
                                     .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(category == c ? Theme.primary : Theme.line, lineWidth: 1))
                             }
-                        }
+                        }.padding(.vertical, 2)
                     }
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                    SectionTitle(title: category == "全部" ? "全部模板" : category, trailing: "\(filtered.count) 个")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         ForEach(filtered) { t in templateCard(t) }
                     }
-                    if filtered.isEmpty { Text("没有找到这样的模板 🥺").font(cuteFont(15)).foregroundStyle(Theme.sub) }
+                    if filtered.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").font(.system(size: 26)).foregroundStyle(Theme.sub)
+                            Text("没有找到这样的模板").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.sub)
+                        }.frame(maxWidth: .infinity).padding(.vertical, 36)
+                    }
                 }
-                .padding(18)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
             .background(Theme.cream.ignoresSafeArea())
             .navigationBarHidden(true)
@@ -186,33 +259,33 @@ struct TemplatesView: View {
         }
     }
     func templateCard(_ t: TemplateItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                Theme.softColor(t.colorIdx)
-                VStack(spacing: 6) {
-                    Text(t.emoji).font(.system(size: 42))
-                    Text(t.lines.first ?? t.name).font(cuteFont(15)).foregroundStyle(Theme.ink)
-                        .multilineTextAlignment(.center)
-                    Text(t.desc).font(.system(size: 11)).foregroundStyle(Theme.sub)
-                        .multilineTextAlignment(.center)
-                }.padding(12)
-            }
-            .aspectRatio(0.78, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            HStack {
-                Text(t.name).font(cuteFont(15)).foregroundStyle(Theme.ink)
+        VStack(alignment: .leading, spacing: 10) {
+            JournalPagePreview(paper: t.paper, title: t.lines.first ?? t.name,
+                               lines: t.lines, sticker: t.emoji, colorIdx: t.colorIdx)
+                .aspectRatio(0.82, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(t.name).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                 Spacer()
-                Text(t.free ? "免费" : "会员").font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(t.free ? Theme.green : Theme.yellow).clipShape(Capsule())
+                Text(t.free ? "免费" : "会员")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(t.free ? Theme.sage : Theme.sub)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .overlay(Capsule().stroke(t.free ? Theme.sage.opacity(0.5) : Theme.line, lineWidth: 1))
+                    .clipShape(Capsule())
             }
-            Text("\(t.category) · \(t.users) 人在用").font(.system(size: 11)).foregroundStyle(Theme.sub)
-            Button("套用这个 ✨") { applied = store.applyTemplate(t) }
-                .font(cuteFont(14)).frame(maxWidth: .infinity).frame(height: 42)
-                .foregroundStyle(.white).background(Theme.color(t.colorIdx))
-                .clipShape(RoundedRectangle(cornerRadius: 21))
+            Text(t.desc).font(.system(size: 12)).foregroundStyle(Theme.sub).lineLimit(1)
+            Text("\(t.category) · \(t.users) 人在用").font(.system(size: 11)).foregroundStyle(Theme.sub.opacity(0.85))
+            Button { applied = store.applyTemplate(t) } label: {
+                Label("套用这个模板", systemImage: "wand.and.stars")
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .frame(maxWidth: .infinity).frame(height: 42)
+                    .foregroundStyle(.white).background(Theme.primary)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
         }
-        .padding(12).cardStyle()
+        .padding(12).cardStyle(radius: 20)
     }
 }
 
@@ -220,8 +293,9 @@ struct CheckinView: View {
     @EnvironmentObject var store: Store
     @State private var showAdd = false
     @State private var habitName = ""
-    @State private var habitEmoji = "⭐"
-    let habitEmojis = ["⭐", "💧", "🏃", "📖", "🧘", "🥗", "💪", "🎸", "✍️", "🌙"]
+    @State private var habitIcon = "star.fill"
+    let habitIcons = ["star.fill", "drop.fill", "figure.run", "book.fill", "moon.fill",
+                      "leaf.fill", "dumbbell.fill", "guitars.fill", "pencil", "sun.max.fill"]
     var monthDays: [Date?] {
         let cal = Calendar.current
         let now = Date()
@@ -230,20 +304,18 @@ struct CheckinView: View {
         let range = cal.range(of: .day, in: .month, for: now) ?? 1..<31
         let weekday = cal.component(.weekday, from: first)
         var days: [Date?] = Array(repeating: nil, count: weekday - 1)
-        for d in range {
-            days.append(cal.date(byAdding: .day, value: d - 1, to: first))
-        }
+        for d in range { days.append(cal.date(byAdding: .day, value: d - 1, to: first)) }
         return days
     }
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Header(title: "打卡", sub: "心情日历 · 习惯养成", emoji: "🏆")
+                VStack(alignment: .leading, spacing: 22) {
+                    Header(title: "打卡", sub: "心情日历 · 习惯养成", icon: "checkmark.circle.fill")
                     moodCalendar
                     habitsSection
                 }
-                .padding(18)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
             .background(Theme.cream.ignoresSafeArea())
             .navigationBarHidden(true)
@@ -251,81 +323,95 @@ struct CheckinView: View {
                 TextField("习惯名，比如：早睡", text: $habitName)
                 Button("取消", role: .cancel) {}
                 Button("添加") {
-                    if !habitName.isEmpty { store.habits.append(Habit(name: habitName, emoji: habitEmoji)) }
+                    if !habitName.isEmpty { store.habits.append(Habit(name: habitName, emoji: habitIcon)) }
                 }
             }
         }
     }
     var moodCalendar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("本月心情日历").font(cuteFont(18)).foregroundStyle(Theme.ink)
-            HStack(spacing: 6) {
-                ForEach(moodOptions, id: \.self) { m in
-                    Button { store.setMood(m) } label: {
-                        Text(m).font(.system(size: 24)).frame(maxWidth: .infinity).frame(height: 44)
-                            .background(store.moods[dayKey(Date())] == m ? Theme.softColor(2) : Theme.cream)
-                            .clipShape(Circle())
+        VStack(alignment: .leading, spacing: 14) {
+            SectionTitle(title: "本月心情日历", trailing: "已记录 \(store.moods.count) 天")
+            HStack(spacing: 4) {
+                ForEach(0..<8, id: \.self) { i in
+                    Button { store.setMood("\(i)") } label: {
+                        VStack(spacing: 4) {
+                            MoodFace(index: i, size: 36, selected: store.moods[dayKey(Date())] == "\(i)")
+                            Text(moodLabels[i]).font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(store.moods[dayKey(Date())] == "\(i)" ? Theme.primary : Theme.sub)
+                        }.frame(maxWidth: .infinity)
                     }
                 }
             }
+            Divider().overlay(Theme.line)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 8) {
                 ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { w in
-                    Text(w).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.sub)
+                    Text(w).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.sub)
                 }
                 ForEach(Array(monthDays.enumerated()), id: \.offset) { _, day in
                     if let day {
-                        VStack(spacing: 1) {
-                            Text(store.moods[dayKey(day)] ?? "·").font(.system(size: 17))
+                        VStack(spacing: 2) {
+                            if let m = store.moods[dayKey(day)], let i = Int(m) {
+                                MoodFace(index: i, size: 24, selected: false)
+                            } else {
+                                Circle().stroke(Theme.line, lineWidth: 1).frame(width: 24, height: 24)
+                            }
                             Text("\(Calendar.current.component(.day, from: day))")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(dayKey(day) == dayKey(Date()) ? Theme.pink : Theme.sub)
+                                .foregroundStyle(dayKey(day) == dayKey(Date()) ? Theme.primary : Theme.sub)
                         }
-                        .frame(height: 42)
-                        .background(dayKey(day) == dayKey(Date()) ? Theme.softColor(0) : Color.clear)
+                        .frame(height: 46)
+                        .background(dayKey(day) == dayKey(Date()) ? Theme.primarySoft : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
-                    } else {
-                        Color.clear.frame(height: 42)
-                    }
+                    } else { Color.clear.frame(height: 46) }
                 }
             }
-            Text("已记录 \(store.moods.count) 天心情").font(.system(size: 12)).foregroundStyle(Theme.sub)
         }
-        .padding(16).cardStyle()
+        .padding(16).cardStyle(radius: 20)
     }
     var habitsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("习惯打卡").font(cuteFont(18)).foregroundStyle(Theme.ink)
-                Spacer()
+                SectionTitle(title: "习惯打卡")
                 Button { habitName = ""; showAdd = true } label: {
-                    Label("加习惯", systemImage: "plus.circle.fill").font(cuteFont(14)).foregroundStyle(Theme.pink)
+                    Label("加习惯", systemImage: "plus")
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.primary)
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(Theme.primarySoft).clipShape(Capsule())
                 }
             }
+            Text("新习惯图标").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.sub)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(habitEmojis, id: \.self) { e in
-                        Button { habitEmoji = e } label: {
-                            Text(e).font(.system(size: 22)).frame(width: 42, height: 42)
-                                .background(habitEmoji == e ? Theme.softColor(2) : Theme.cream)
+                    ForEach(habitIcons, id: \.self) { icon in
+                        Button { habitIcon = icon } label: {
+                            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(habitIcon == icon ? .white : Theme.ink)
+                                .frame(width: 44, height: 44)
+                                .background(habitIcon == icon ? Theme.primary : Theme.cream)
                                 .clipShape(Circle())
+                                .overlay(Circle().stroke(Theme.line, lineWidth: habitIcon == icon ? 0 : 1))
                         }
                     }
                 }
             }
-            ForEach(Array(store.habits.enumerated()), id: \.element.id) { idx, h in
-                habitRow(h, idx: idx)
+            ForEach(Array(store.habits.enumerated()), id: \.element.id) { idx, h in habitRow(h, idx: idx) }
+            if store.habits.isEmpty {
+                Text("还没有习惯，点右上角加一个吧").font(.system(size: 14)).foregroundStyle(Theme.sub)
             }
-            if store.habits.isEmpty { Text("还没有习惯，点右上角加一个吧 🌱").foregroundStyle(Theme.sub) }
         }
-        .padding(16).cardStyle()
+        .padding(16).cardStyle(radius: 20)
     }
     func habitRow(_ h: Habit, idx: Int) -> some View {
         let done = h.doneDates.contains(dayKey(Date()))
         return HStack(spacing: 12) {
-            Text(h.emoji).font(.system(size: 26)).frame(width: 50, height: 50)
-                .background(Theme.softColor(idx)).clipShape(Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(h.name).font(cuteFont(16)).foregroundStyle(Theme.ink)
+            Image(systemName: h.emoji.contains(".") ? h.emoji : "star.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(done ? .white : Theme.primary)
+                .frame(width: 48, height: 48)
+                .background(done ? Theme.primary : Theme.primarySoft)
+                .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(h.name).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                 Text("连续 \(h.streak()) 天 · 共 \(h.doneDates.count) 次")
                     .font(.system(size: 12)).foregroundStyle(Theme.sub)
             }
@@ -333,13 +419,14 @@ struct CheckinView: View {
             Button { store.toggleHabit(h.id) } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 30))
-                    .foregroundStyle(done ? Theme.green : Theme.sub.opacity(0.4))
+                    .foregroundStyle(done ? Theme.primary : Theme.line)
             }
             .accessibilityLabel(done ? "取消打卡" : "打卡")
         }
-        .padding(10)
-        .background(done ? Theme.softColor(3) : Theme.cream)
+        .padding(12)
+        .background(done ? Theme.primarySoft.opacity(0.6) : Theme.cream)
         .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 1))
         .contextMenu {
             Button(role: .destructive) { store.habits.removeAll { $0.id == h.id } } label: {
                 Label("删除习惯", systemImage: "trash")
@@ -354,10 +441,10 @@ struct DiscoverView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Header(title: "发现", sub: "看看大家的手账灵感", emoji: "✨")
+                    Header(title: "发现", sub: "看看大家的手账灵感", icon: "sparkles")
                     ForEach(Store.posts) { p in postCard(p) }
                 }
-                .padding(18)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
             .background(Theme.cream.ignoresSafeArea())
             .navigationBarHidden(true)
@@ -365,24 +452,27 @@ struct DiscoverView: View {
     }
     func postCard(_ p: DiscoverPost) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            ZStack {
-                Theme.softColor(p.colorIdx)
-                VStack(spacing: 8) {
-                    Text(p.emoji).font(.system(size: 56))
-                    Text(p.title).font(cuteFont(20)).foregroundStyle(Theme.ink)
-                        .multilineTextAlignment(.center)
-                    Text(p.tag).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Theme.color(p.colorIdx)).clipShape(Capsule())
-                }.padding(18)
+            JournalPagePreview(paper: [.pink, .dots, .lemon, .sky, .lilac, .hearts][p.colorIdx % 6],
+                               title: p.title,
+                               lines: [p.title, "贴纸和照片拼贴", "写下今天的故事", "留一页给明天"],
+                               sticker: p.emoji, colorIdx: p.colorIdx)
+                .aspectRatio(1.35, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
+            HStack(spacing: 8) {
+                Text(p.tag).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.primary)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Theme.primarySoft).clipShape(Capsule())
+                Spacer()
             }
-            .aspectRatio(1.15, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            Text(p.body).font(.system(size: 15)).foregroundStyle(Theme.ink.opacity(0.85)).lineSpacing(3)
+            Text(p.title).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+            Text(p.body).font(.system(size: 14)).foregroundStyle(Theme.sub).lineSpacing(4)
+            Divider().overlay(Theme.line)
             HStack(spacing: 20) {
                 HStack(spacing: 8) {
-                    Circle().fill(Theme.softColor(p.colorIdx + 1)).frame(width: 32, height: 32)
-                        .overlay(Text(String(p.author.prefix(1))).font(cuteFont(13)).foregroundStyle(Theme.ink))
+                    Circle().fill(Theme.primarySoft).frame(width: 32, height: 32)
+                        .overlay(Text(String(p.author.prefix(1)))
+                            .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(Theme.primary))
                     Text(p.author).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
                 }
                 Spacer()
@@ -391,18 +481,18 @@ struct DiscoverView: View {
                 } label: {
                     Label("\(p.likes + (store.liked.contains(p.id) ? 1 : 0))",
                           systemImage: store.liked.contains(p.id) ? "heart.fill" : "heart")
-                        .foregroundStyle(store.liked.contains(p.id) ? Theme.pink : Theme.sub)
+                        .foregroundStyle(store.liked.contains(p.id) ? Theme.primary : Theme.sub)
                 }
                 Button {
                     if store.faved.contains(p.id) { store.faved.remove(p.id) } else { store.faved.insert(p.id) }
                 } label: {
                     Image(systemName: store.faved.contains(p.id) ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(store.faved.contains(p.id) ? Theme.yellow : Theme.sub)
+                        .foregroundStyle(store.faved.contains(p.id) ? Theme.primary : Theme.sub)
                 }
             }
             .font(.system(size: 14, weight: .semibold))
         }
-        .padding(14).cardStyle()
+        .padding(14).cardStyle(radius: 20)
     }
 }
 
@@ -415,38 +505,44 @@ struct ProfileView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Header(title: "我的", sub: "记录让生活发光", emoji: "🐱")
+                    Header(title: "我的", sub: "记录让生活发光", icon: "person.crop.circle.fill")
                     HStack(spacing: 14) {
-                        Circle().fill(Theme.softColor(0)).frame(width: 68, height: 68)
-                            .overlay(Text("🐰").font(.system(size: 36)))
+                        Circle().fill(Theme.primarySoft).frame(width: 64, height: 64)
+                            .overlay(Text(String(store.nickname.prefix(1)))
+                                .font(.system(size: 26, weight: .bold, design: .rounded))
+                                .foregroundStyle(Theme.primary))
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(store.nickname).font(cuteFont(21)).foregroundStyle(Theme.ink)
+                            Text(store.nickname).font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                             Text("手账小达人 · 坚持记录中").font(.system(size: 12)).foregroundStyle(Theme.sub)
                         }
                         Spacer()
                         Button("改名") { nameText = store.nickname; editingName = true }
-                            .font(cuteFont(13)).foregroundStyle(.white)
+                            .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.primary)
                             .padding(.horizontal, 14).frame(height: 34)
-                            .background(Theme.pink).clipShape(Capsule())
+                            .background(Theme.primarySoft).clipShape(Capsule())
                     }
-                    .padding(16).cardStyle()
+                    .padding(16).cardStyle(radius: 20)
+                    SectionTitle(title: "我的记录")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                        statCard("📔", "手账本", "\(store.journals.count) 本", 0)
-                        statCard("💖", "心情记录", "\(store.moods.count) 天", 1)
-                        statCard("🔥", "最长连续打卡", "\(bestStreak) 天", 2)
-                        statCard("⭐", "收藏", "\(store.faved.count) 篇", 3)
-                        statCard("❤️", "点赞", "\(store.liked.count) 篇", 4)
-                        statCard("✅", "习惯", "\(store.habits.count) 个", 5)
+                        statCard("book.closed.fill", "手账本", "\(store.journals.count) 本")
+                        statCard("face.smiling.fill", "心情记录", "\(store.moods.count) 天")
+                        statCard("flame.fill", "最长连续打卡", "\(bestStreak) 天")
+                        statCard("bookmark.fill", "收藏", "\(store.faved.count) 篇")
+                        statCard("heart.fill", "点赞", "\(store.liked.count) 篇")
+                        statCard("checkmark.circle.fill", "习惯", "\(store.habits.count) 个")
                     }
                     VStack(spacing: 0) {
-                        row("💾", "本地存储", "已保存在本机")
-                        row("☁️", "云同步", "未开启")
-                        row("👑", "会员", "敬请期待")
-                        row("ℹ️", "关于贴贴手账", "v2.0 年轻版")
+                        row("internaldrive.fill", "本地存储", "已保存在本机")
+                        Divider().overlay(Theme.line).padding(.leading, 52)
+                        row("icloud.fill", "云同步", "未开启")
+                        Divider().overlay(Theme.line).padding(.leading, 52)
+                        row("crown.fill", "会员", "敬请期待")
+                        Divider().overlay(Theme.line).padding(.leading, 52)
+                        row("info.circle.fill", "关于贴贴手账", "v3.0")
                     }
-                    .padding(.vertical, 6).cardStyle()
+                    .padding(.vertical, 6).cardStyle(radius: 20)
                 }
-                .padding(18)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
             .background(Theme.cream.ignoresSafeArea())
             .navigationBarHidden(true)
@@ -457,24 +553,27 @@ struct ProfileView: View {
             }
         }
     }
-    func statCard(_ emoji: String, _ title: String, _ value: String, _ idx: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(emoji).font(.system(size: 28))
-            Text(value).font(cuteFont(20)).foregroundStyle(Theme.ink)
+    func statCard(_ icon: String, _ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.primary)
+                .frame(width: 40, height: 40).background(Theme.primarySoft)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            Text(value).font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
             Text(title).font(.system(size: 12)).foregroundStyle(Theme.sub)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Theme.softColor(idx))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .padding(16).cardStyle(radius: 20)
     }
-    func row(_ emoji: String, _ title: String, _ value: String) -> some View {
+    func row(_ icon: String, _ title: String, _ value: String) -> some View {
         HStack(spacing: 12) {
-            Text(emoji).font(.system(size: 18))
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.primary)
+                .frame(width: 36, height: 36).background(Theme.primarySoft)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
             Spacer()
             Text(value).font(.system(size: 12)).foregroundStyle(Theme.sub)
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.line)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 16).padding(.vertical, 12)
     }
 }

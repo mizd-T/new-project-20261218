@@ -23,21 +23,20 @@ struct PaperBackground: View {
                         var y: CGFloat = 24
                         while y < size.height {
                             ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 6, height: 6)),
-                                     with: .color(Theme.pink.opacity(0.25)))
+                                     with: .color(Theme.primary.opacity(0.20)))
                             y += 38
                         }
                         x += 38
                     }
                 case .stars, .hearts:
-                    let symbol = paper == .stars ? "★" : "♥"
                     var row = 0
                     var y: CGFloat = 30
                     while y < size.height {
                         var x: CGFloat = row % 2 == 0 ? 26 : 52
                         while x < size.width {
-                            ctx.draw(Text(symbol).font(.system(size: 15))
-                                        .foregroundColor(paper.accent.opacity(0.28)),
-                                     at: CGPoint(x: x, y: y))
+                            let rect = CGRect(x: x - 7, y: y - 7, width: 14, height: 14)
+                            let shape = paper == .stars ? StarShape().path(in: rect) : HeartShape().path(in: rect)
+                            ctx.fill(shape, with: .color(paper.accent.opacity(0.25)))
                             x += 54
                         }
                         y += 52; row += 1
@@ -63,8 +62,8 @@ struct ElementContent: View {
                 .frame(maxWidth: 270)
                 .shadow(color: Theme.color(el.colorIdx ?? 8).opacity(0.18), radius: 3, y: 2)
         case .sticker:
-            Text(el.text).font(.system(size: el.fontSize))
-                .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
+            StickerView(kind: normalizedSticker(el.text), color: Theme.color(el.colorIdx), size: el.fontSize)
+                .shadow(color: .black.opacity(0.10), radius: 4, y: 3)
         case .image:
             if let data = el.imageData, let img = UIImage(data: data) {
                 Image(uiImage: img).resizable().scaledToFill().frame(width: 175, height: 175)
@@ -72,7 +71,7 @@ struct ElementContent: View {
                     .padding(7).background(Color.white)
                     .clipShape(RoundedRectangle(cornerRadius: 22))
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-            } else { Image(systemName: "photo.fill").foregroundStyle(Theme.pink) }
+            } else { Image(systemName: "photo.fill").foregroundStyle(Theme.primary) }
         case .tape:
             RoundedRectangle(cornerRadius: 8)
                 .fill(Theme.color(el.colorIdx).opacity(0.55))
@@ -96,7 +95,7 @@ struct ElementContent: View {
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.color(el.colorIdx), lineWidth: 2))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         case .sketch:
-            Image(systemName: "pencil.line").foregroundStyle(Theme.pink)
+            Image(systemName: "pencil.line").foregroundStyle(Theme.primary)
         }
     }
 }
@@ -115,7 +114,7 @@ struct DraggableElement: View {
             .rotationEffect(.degrees(el.rotation) + rot)
             .padding(10)
             .overlay(selected ? RoundedRectangle(cornerRadius: 16)
-                        .stroke(Theme.pink, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) : nil)
+                        .stroke(Theme.primary, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) : nil)
             .position(x: el.x * canvas.width + drag.width, y: el.y * canvas.height + drag.height)
             .onTapGesture { onSelect() }
             .gesture(
@@ -137,11 +136,11 @@ struct DraggableElement: View {
 }
 
 let stickerGroups: [(String, [String])] = [
-    ("可爱", ["🐱", "🐰", "🐻", "🐼", "🦊", "🐶", "🐷", "🐸", "🦄", "🐥", "🦋", "🐳"]),
-    ("食物", ["🍰", "🍓", "🍒", "🧋", "🍦", "🍩", "🍑", "🍇", "🍕", "🍔", "☕", "🍮"]),
-    ("心情", ["💖", "💕", "😄", "🥰", "🤩", "😴", "🥳", "😎", "🫶", "👍", "🎉", "💯"]),
-    ("装饰", ["⭐", "🌈", "🌸", "🌻", "🍀", "✨", "🎀", "🎈", "👑", "💎", "🔮", "🪩"]),
-    ("生活", ["📸", "🎵", "📚", "✈️", "🏖️", "🎂", "🛍️", "💄", "👗", "🏀", "🎮", "🌙"])
+    ("基础", ["heart", "star", "sparkle", "circle", "diamond", "balloon"]),
+    ("自然", ["cloud", "sun", "moon", "rainbow", "flower", "leaf"]),
+    ("可爱", ["cat", "bear", "pawprint.fill", "hare.fill", "tortoise.fill", "bird.fill"]),
+    ("生活", ["camera.fill", "music.note", "book.fill", "airplane", "cup.and.saucer.fill", "gift.fill"]),
+    ("标记", ["bookmark.fill", "flag.fill", "pin.fill", "checkmark.seal.fill", "crown.fill", "bolt.fill"])
 ]
 
 struct EditorView: View {
@@ -224,7 +223,7 @@ struct EditorView: View {
         }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: Theme.pink.opacity(0.18), radius: 14, y: 6)
+        .shadow(color: Color.black.opacity(0.08), radius: 14, y: 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onTapGesture { if brushMode == 0 { selected = nil } }
     }
@@ -234,6 +233,16 @@ struct EditorView: View {
         if let i = selectedIndex {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 16) {
+                    if journal.elements[i].kind == .sticker {
+                        barButton("换色", "paintpalette.fill") {
+                            snapshot()
+                            journal.elements[i].colorIdx = ((journal.elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
+                        }
+                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.elements[i].fontSize += 6 }
+                        barButton("缩小", "minus.magnifyingglass") {
+                            snapshot(); journal.elements[i].fontSize = max(20, journal.elements[i].fontSize - 6)
+                        }
+                    }
                     if journal.elements[i].kind == .text || journal.elements[i].kind == .note {
                         barButton("改字", "pencil") { editingText = journal.elements[i].text; showEditText = true }
                         barButton("换色", "paintpalette.fill") {
@@ -267,19 +276,19 @@ struct EditorView: View {
     func barButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon).font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Theme.pink)
+                .foregroundStyle(Theme.primary)
         }
     }
 
     var toolBar: some View {
         HStack(spacing: 0) {
-            tool("文字", "textformat", Theme.pink) { textDraft = ""; showText = true }
+            tool("文字", "textformat", Theme.primary) { textDraft = ""; showText = true }
             PhotosPicker(selection: $photoItem, matching: .images) {
-                toolLabel("照片", "photo.fill", Theme.blue)
+                toolLabel("照片", "photo.fill", Theme.ink)
             }
-            tool("贴纸", "face.smiling.fill", Theme.yellow) { showStickers = true }
-            tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed.fill", Theme.green) { showBrush = true }
-            tool("背景", "paintpalette.fill", Theme.purple) { showPaper = true }
+            tool("贴纸", "heart.fill", Theme.ink) { showStickers = true }
+            tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed.fill", brushMode == 0 ? Theme.ink : Theme.primary) { showBrush = true }
+            tool("背景", "paintpalette.fill", Theme.ink) { showPaper = true }
         }
         .padding(.vertical, 10)
         .background(Color.white)
@@ -355,7 +364,7 @@ struct EditorView: View {
                                 .font(styledFont(15, style: idx))
                                 .padding(.horizontal, 14).frame(height: 38)
                                 .foregroundStyle(textStyle == idx ? .white : Theme.ink)
-                                .background(textStyle == idx ? Theme.pink : Theme.cream)
+                                .background(textStyle == idx ? Theme.primary : Theme.cream)
                                 .clipShape(Capsule())
                         }
                     }
@@ -370,9 +379,9 @@ struct EditorView: View {
                     }
                     HStack {
                         Text("字号 \(Int(textSize))").font(cuteFont(16)).foregroundStyle(Theme.ink)
-                        Slider(value: $textSize, in: 14...44, step: 1).tint(Theme.pink)
+                        Slider(value: $textSize, in: 14...44, step: 1).tint(Theme.primary)
                     }
-                    Button("贴到手账上 💖") {
+                    Button("贴到手账上") {
                         if !textDraft.isEmpty {
                             addElement(JournalElement(kind: .text, text: textDraft, y: 0.4,
                                                       fontSize: textSize, colorIdx: textColor, fontStyle: textStyle))
@@ -380,7 +389,7 @@ struct EditorView: View {
                         showText = false
                     }
                     .font(cuteFont(17)).frame(maxWidth: .infinity).frame(height: 52)
-                    .foregroundStyle(.white).background(Theme.pink)
+                    .foregroundStyle(.white).background(Theme.primary)
                     .clipShape(RoundedRectangle(cornerRadius: 26))
                     Button("做成便签贴纸") {
                         if !textDraft.isEmpty {
@@ -390,7 +399,7 @@ struct EditorView: View {
                         showText = false
                     }
                     .font(cuteFont(15)).frame(maxWidth: .infinity).frame(height: 46)
-                    .foregroundStyle(Theme.pink).background(Theme.softColor(0))
+                    .foregroundStyle(Theme.primary).background(Theme.primarySoft)
                     .clipShape(RoundedRectangle(cornerRadius: 23))
                 }
                 .padding(20)
@@ -409,17 +418,19 @@ struct EditorView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.0).font(cuteFont(16)).foregroundStyle(Theme.ink)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
-                                ForEach(group.1, id: \.self) { s in
+                                ForEach(Array(group.1.enumerated()), id: \.offset) { idx, s in
                                     Button {
                                         addElement(JournalElement(kind: .sticker, text: s,
                                                                   x: Double.random(in: 0.25...0.75),
                                                                   y: Double.random(in: 0.25...0.7),
                                                                   rotation: Double.random(in: -12...12),
-                                                                  fontSize: 46))
+                                                                  fontSize: 52, colorIdx: idx % 7))
                                         showStickers = false
                                     } label: {
-                                        Text(s).font(.system(size: 34)).frame(maxWidth: .infinity).frame(height: 54)
+                                        StickerView(kind: s, color: Theme.color(idx % 7), size: 36)
+                                            .frame(maxWidth: .infinity).frame(height: 56)
                                             .background(Theme.cream).clipShape(RoundedRectangle(cornerRadius: 16))
+                                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 1))
                                     }
                                 }
                             }
@@ -427,7 +438,7 @@ struct EditorView: View {
                     }
                     Text("胶带").font(cuteFont(16)).foregroundStyle(Theme.ink)
                     HStack(spacing: 10) {
-                        ForEach(0..<6, id: \.self) { idx in
+                        ForEach(0..<7, id: \.self) { idx in
                             Button {
                                 addElement(JournalElement(kind: .tape, y: 0.15, rotation: -4, colorIdx: idx))
                                 showStickers = false
@@ -458,7 +469,7 @@ struct EditorView: View {
                                     .aspectRatio(0.75, contentMode: .fit)
                                     .clipShape(RoundedRectangle(cornerRadius: 16))
                                     .overlay(RoundedRectangle(cornerRadius: 16)
-                                        .stroke(journal.paper == p ? Theme.pink : Color.clear, lineWidth: 3))
+                                        .stroke(journal.paper == p ? Theme.primary : Theme.line, lineWidth: journal.paper == p ? 3 : 1))
                                 Text(p.rawValue).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
                             }
                         }
@@ -492,10 +503,10 @@ struct EditorView: View {
                 }
                 HStack {
                     Text("粗细").font(cuteFont(16)).foregroundStyle(Theme.ink)
-                    Slider(value: $brushWidth, in: 1...10, step: 0.5).tint(Theme.green)
+                    Slider(value: $brushWidth, in: 1...10, step: 0.5).tint(Theme.primary)
                 }
                 Button("清空涂鸦") { snapshot(); journal.strokes = [] }
-                    .font(cuteFont(15)).foregroundStyle(Theme.pink)
+                    .font(cuteFont(15)).foregroundStyle(Theme.primary)
                 Spacer()
             }
             .padding(20)
@@ -513,7 +524,7 @@ struct EditorView: View {
             }
             .frame(maxWidth: .infinity).frame(height: 64)
             .foregroundStyle(brushMode == mode ? .white : Theme.ink)
-            .background(brushMode == mode ? Theme.green : Theme.cream)
+            .background(brushMode == mode ? Theme.primary : Theme.cream)
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
     }
@@ -524,12 +535,12 @@ struct EditorView: View {
             VStack(spacing: 16) {
                 Image(uiImage: img).resizable().scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .shadow(color: Theme.pink.opacity(0.2), radius: 12, y: 6)
+                    .shadow(color: Color.black.opacity(0.08), radius: 12, y: 6)
                 ShareLink(item: Image(uiImage: img),
                           preview: SharePreview(journal.title, image: Image(uiImage: img))) {
                     Label("分享图片", systemImage: "square.and.arrow.up.fill")
                         .font(cuteFont(17)).frame(maxWidth: .infinity).frame(height: 52)
-                        .foregroundStyle(.white).background(Theme.pink)
+                        .foregroundStyle(.white).background(Theme.primary)
                         .clipShape(RoundedRectangle(cornerRadius: 26))
                 }
             }.padding(20).background(Theme.cream)
