@@ -3,6 +3,116 @@ import PhotosUI
 
 struct PaperBackground: View {
     let paper: PaperKind
+    var body: some View {
+        ZStack {
+            (paper == .kraft ? Theme.kraft.opacity(0.55) : Theme.paper)
+            Canvas { ctx, size in
+                if paper == .lined || paper == .grid {
+                    var p = Path()
+                    var y: CGFloat = 44
+                    while y < size.height { p.move(to: CGPoint(x: 18, y: y)); p.addLine(to: CGPoint(x: size.width - 18, y: y)); y += 30 }
+                    if paper == .grid {
+                        var x: CGFloat = 36
+                        while x < size.width { p.move(to: CGPoint(x: x, y: 16)); p.addLine(to: CGPoint(x: x, y: size.height - 16)); x += 30 }
+                    }
+                    ctx.stroke(p, with: .color(Theme.ink.opacity(0.10)), lineWidth: 0.7)
+                }
+            }
+        }
+    }
+}
+
+struct ElementContent: View {
+    let el: JournalElement
+    var body: some View {
+        switch el.kind {
+        case .text:
+            Text(el.text).font(el.serif ? serifFont(el.fontSize) : .system(size: el.fontSize))
+                .foregroundStyle(Theme.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 260)
+        case .image:
+            if let data = el.imageData, let img = UIImage(data: data) {
+                Image(uiImage: img).resizable().scaledToFill().frame(width: 170, height: 170)
+                    .saturation(0.55).clipped()
+                    .overlay(Rectangle().stroke(Theme.ink.opacity(0.35), lineWidth: 1))
+                    .padding(6).background(Color.white.opacity(0.7))
+            } else { Image(systemName: "photo").foregroundStyle(Theme.sage) }
+        case .tape:
+            RoundedRectangle(cornerRadius: 2).fill(Theme.kraft.opacity(0.75)).frame(width: 120, height: 26)
+                .overlay(HStack(spacing: 8) { ForEach(0..<6, id: \.self) { _ in Circle().fill(Theme.paper.opacity(0.5)).frame(width: 4, height: 4) } })
+        case .note:
+            Text(el.text).font(serifFont(el.fontSize)).foregroundStyle(Theme.ink)
+                .padding(12).background(Theme.kraft.opacity(0.35))
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.line, lineWidth: 1))
+        case .stamp:
+            Text(el.text).font(serifFont(15, weight: .semibold)).foregroundStyle(Theme.sage.opacity(0.85))
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.sage.opacity(0.7), lineWidth: 1.2))
+        case .sketch:
+            Image(systemName: "pencil.line").foregroundStyle(Theme.ink)
+        }
+    }
+}
+
+struct DraggableElement: View {
+    @Binding var el: JournalElement
+    let canvas: CGSize
+    let selected: Bool
+    let onSelect: () -> Void
+    @State private var drag = CGSize.zero
+    @State private var mag: CGFloat = 1
+    @State private var rot: Angle = .zero
+    var body: some View {
+        ElementContent(el: el)
+            .scaleEffect(el.scale * mag)
+            .rotationEffect(.degrees(el.rotation) + rot)
+            .padding(8)
+            .overlay(selected ? RoundedRectangle(cornerRadius: 4).stroke(Theme.sage, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) : nil)
+            .position(x: el.x * canvas.width + drag.width, y: el.y * canvas.height + drag.height)
+            .onTapGesture { onSelect() }
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { v in onSelect(); drag = v.translation }
+                    .onEnded { v in
+                        el.x = min(0.95, max(0.05, el.x + v.translation.width / canvas.width))
+                        el.y = min(0.96, max(0.04, el.y + v.translation.height / canvas.height))
+                        drag = .zero
+                    }
+                    .simultaneously(with: MagnificationGesture()
+                        .onChanged { mag = $0 }
+                        .onEnded { el.scale = min(3, max(0.3, el.scale * $0)); mag = 1 })
+                    .simultaneously(with: RotationGesture()
+                        .onChanged { rot = $0 }
+                        .onEnded { el.rotation += $0.degrees; rot = .zero })
+            )
+    }
+}
+
+struct EditorView: View {
+    @Binding var journal: Journal
+    @State private var selected: UUID?
+    @State private var drawing = false
+    @State private var erasing = false
+    @State private var currentStroke: [CGPoint] = []
+    @State private var showText = false
+    @State private var newText = ""
+    @State private var showStickers = false
+    @State private var showPaper = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var undoStack: [Journal] = []
+    @State private var redoStack: [Journal] = []
+    @State private var editingText = ""
+    @State private var showEditText = false
+    @State private var exportImage: UIImage?
+    @State private var showExport = false
+
+    func snapshot() { undoStack.append(journal); if undoStack.count > 40 { undoStack.removeFirst() }; redoStack = [] }
+    func addElement(_ el: JournalElement) {
+        snapshot(); var e = el; e.z = (journal.elements.map(\.z).max() ?? 0) + 1
+        journal.elements.append(e); selected = e.id
+    }
+    var selectedIndex: Int? { journal.elements.firstIndex(where: { $0.id == selected }) }
+
     var pageLabel: some View {
         VStack {
             Spacer()
