@@ -418,8 +418,9 @@ struct CheckinView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
                     Header(title: "打卡", sub: "心情日历 · 习惯养成", icon: "checkmark.circle.fill")
-                    moodCalendar.appearIn(1)
-                    habitsSection.appearIn(2)
+                    statsRow.appearIn(1)
+                    moodCalendar.appearIn(2)
+                    habitsSection.appearIn(3)
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
@@ -434,9 +435,38 @@ struct CheckinView: View {
             }
         }
     }
+    var monthMoodCount: Int {
+        let prefix = String(dayKey(Date()).prefix(7))
+        return store.moods.keys.filter { $0.hasPrefix(prefix) }.count
+    }
+    var todayHabitDone: Int { store.habits.filter { $0.doneDates.contains(dayKey(Date())) }.count }
+    var bestStreak: Int { store.habits.map { $0.streak() }.max() ?? 0 }
+    var statsRow: some View {
+        HStack(spacing: 10) {
+            statChip(icon: "face.smiling", value: "\(monthMoodCount) 天", label: "本月心情")
+            statChip(icon: "checkmark.circle", value: "\(todayHabitDone)/\(store.habits.count)", label: "今日习惯")
+            statChip(icon: "flame", value: "\(bestStreak) 天", label: "最长连续")
+        }
+    }
+    func statChip(icon: String, value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.primary)
+            Text(value).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.sub)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).cardStyle()
+    }
+    func moodColor(_ i: Int) -> Color {
+        [Theme.pink, Theme.sage, Theme.mustard, Theme.lavender, Theme.dustyBlue][i % 5]
+    }
     var moodCalendar: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(title: "本月心情日历", trailing: "已记录 \(store.moods.count) 天")
+            HStack(alignment: .firstTextBaseline) {
+                Text(monthTitle).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+                Spacer()
+                Text("已记录 \(monthMoodCount) 天").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.sub)
+            }
             HStack(spacing: 8) {
                 ForEach(0..<5, id: \.self) { i in
                     let isSel = store.moods[dayKey(Date())].flatMap(Int.init).map(normalizedMood) == i
@@ -451,30 +481,41 @@ struct CheckinView: View {
                 }
             }
             Divider().overlay(Theme.line)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                 ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { w in
                     Text(w).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.sub)
+                        .frame(height: 20)
                 }
                 ForEach(Array(monthDays.enumerated()), id: \.offset) { _, day in
                     if let day {
-                        VStack(spacing: 2) {
-                            if let m = store.moods[dayKey(day)], let i = Int(m) {
-                                MoodFace(index: normalizedMood(i), size: 24, selected: false)
-                            } else {
-                                Circle().stroke(Theme.line, lineWidth: 1).frame(width: 24, height: 24)
-                            }
+                        let isToday = dayKey(day) == dayKey(Date())
+                        let isFuture = day > Date()
+                        let mood = store.moods[dayKey(day)].flatMap(Int.init).map(normalizedMood)
+                        VStack(spacing: 3) {
                             Text("\(Calendar.current.component(.day, from: day))")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(dayKey(day) == dayKey(Date()) ? Theme.primary : Theme.sub)
+                                .font(.system(size: 12, weight: isToday ? .bold : .medium))
+                                .foregroundStyle(isToday ? .white : (isFuture ? Theme.sub.opacity(0.45) : Theme.ink))
+                                .frame(width: 24, height: 24)
+                                .background(isToday ? Theme.primary : Color.clear)
+                                .clipShape(Circle())
+                            if let mood {
+                                Circle().fill(moodColor(mood)).frame(width: 6, height: 6)
+                            } else {
+                                Circle().fill(Color.clear).frame(width: 6, height: 6)
+                            }
                         }
-                        .frame(height: 46)
-                        .background(dayKey(day) == dayKey(Date()) ? Theme.primarySoft : Color.clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    } else { Color.clear.frame(height: 46) }
+                        .frame(maxWidth: .infinity).frame(height: 40)
+                        .background(mood.map { moodColor($0).opacity(0.10) } ?? Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    } else { Color.clear.frame(height: 40) }
                 }
             }
         }
         .padding(16).cardStyle()
+    }
+    var monthTitle: String {
+        let c = Calendar.current.dateComponents([.year, .month], from: Date())
+        return "\(c.year ?? 0)年\(c.month ?? 0)月"
     }
     var habitsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -527,10 +568,22 @@ struct CheckinView: View {
                 .frame(width: 48, height: 48)
                 .background(done ? Theme.primary : Theme.primarySoft)
                 .clipShape(Circle())
-            VStack(alignment: .leading, spacing: 3) {
-                Text(h.name).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
-                Text("连续 \(h.streak()) 天 · 共 \(h.doneDates.count) 次")
-                    .font(.system(size: 12)).foregroundStyle(Theme.sub)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(h.name).font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.ink)
+                    .strikethrough(done, color: Theme.sub)
+                HStack(spacing: 6) {
+                    if h.streak() > 0 {
+                        HStack(spacing: 3) {
+                            Image(systemName: "flame.fill").font(.system(size: 9, weight: .bold))
+                            Text("连续 \(h.streak()) 天").font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundStyle(Theme.terracotta)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Theme.terracotta.opacity(0.12)).clipShape(Capsule())
+                    }
+                    Text("共 \(h.doneDates.count) 次").font(.system(size: 11)).foregroundStyle(Theme.sub)
+                }
             }
             Spacer()
             Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { store.toggleHabit(h.id) } } label: {
