@@ -360,6 +360,7 @@ let stickerGroups: [(String, [String])] = [
 ]
 
 struct EditorView: View {
+    @EnvironmentObject var store: Store
     @Binding var journal: Journal
     var initialPage: Int = 0
     @State private var pageIndex: Int = 0
@@ -669,6 +670,8 @@ struct EditorView: View {
             .padding(.bottom, 72)
         }
         .toolbar(.hidden, for: .tabBar)
+        .onAppear { store.tabBarHideCount += 1 }
+        .onDisappear { store.tabBarHideCount = max(0, store.tabBarHideCount - 1) }
         .toolbarBackground(Theme.cream, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear { pageIndex = initialPage; clampPage() }

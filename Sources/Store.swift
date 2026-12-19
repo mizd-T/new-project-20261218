@@ -10,6 +10,7 @@ final class Store: ObservableObject {
     @Published var habits: [Habit] = [] { didSet { saveMeta() } }
     @Published var themeIdx: Int = 0 { didSet { UserDefaults.standard.set(themeIdx, forKey: "themeIdx") } }
     @Published var darkMode: Bool = false { didSet { UserDefaults.standard.set(darkMode, forKey: "darkMode") } }
+    @Published var tabBarHideCount: Int = 0
     @Published var homeListLayout: Bool = false { didSet { UserDefaults.standard.set(homeListLayout, forKey: "homeListLayout") } }
     private var loading = false
     private var saveWork: DispatchWorkItem?

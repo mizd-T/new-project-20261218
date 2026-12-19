@@ -200,6 +200,7 @@ struct CoverEditSheet: View {
 
 // 打开一本先预览翻看，点编辑才进编辑
 struct JournalPreviewView: View {
+    @EnvironmentObject var store: Store
     @Binding var journal: Journal
     @State private var pageIndex = 0
     @State private var showCoverEdit = false
@@ -222,6 +223,8 @@ struct JournalPreviewView: View {
         }
         .background(Theme.cream.ignoresSafeArea())
         .toolbar(.hidden, for: .tabBar)
+        .onAppear { store.tabBarHideCount += 1 }
+        .onDisappear { store.tabBarHideCount = max(0, store.tabBarHideCount - 1) }
         .toolbarBackground(Theme.cream, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationTitle(journal.title)

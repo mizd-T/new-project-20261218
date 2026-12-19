@@ -9,16 +9,51 @@ struct VintageJournalApp: App {
 }
 
 struct ContentView: View {
+    @EnvironmentObject var store: Store
     @State private var tab = 0
     var body: some View {
-        TabView(selection: $tab) {
-            HomeView().tag(0).tabItem { Label("首页", systemImage: "house") }
-            TemplatesView().tag(1).tabItem { Label("模板", systemImage: "square.grid.2x2") }
-            CheckinView().tag(2).tabItem { Label("打卡", systemImage: "checkmark.circle") }
-            DiscoverView().tag(3).tabItem { Label("发现", systemImage: "sparkles") }
-            ProfileView().tag(4).tabItem { Label("我的", systemImage: "person.crop.circle") }
+        ZStack(alignment: .bottom) {
+            ZStack {
+                HomeView().opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0)
+                TemplatesView().opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
+                CheckinView().opacity(tab == 2 ? 1 : 0).allowsHitTesting(tab == 2)
+                ProfileView().opacity(tab == 3 ? 1 : 0).allowsHitTesting(tab == 3)
+            }
+            if store.tabBarHideCount == 0 {
+                // 左3右1：首页/模板/打卡一组靠左，我的单独靠右，中间留空分组
+                HStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        tabButton(0, "首页", "house.fill")
+                        tabButton(1, "模板", "square.grid.2x2.fill")
+                        tabButton(2, "打卡", "checkmark.circle.fill")
+                    }
+                    Spacer()
+                    tabButton(3, "我的", "person.crop.circle.fill")
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.ultraThinMaterial)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.08), radius: 14, y: 5)
+                .padding(.horizontal, 18).padding(.bottom, 10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .animation(.easeInOut(duration: 0.25), value: tab)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: store.tabBarHideCount)
+        .animation(.easeInOut(duration: 0.2), value: tab)
+    }
+    func tabButton(_ idx: Int, _ title: String, _ icon: String) -> some View {
+        Button { tab = idx } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 20, weight: .semibold))
+                Text(title).font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(tab == idx ? Theme.primary : Theme.sub)
+            .frame(width: 58, height: 48)
+            .background(tab == idx ? Theme.primarySoft : Color.clear)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -500,63 +535,6 @@ struct CheckinView: View {
     }
 }
 
-struct DiscoverView: View {
-    @EnvironmentObject var store: Store
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Header(title: "发现", sub: "看看大家的手账灵感", icon: "sparkles")
-                    ForEach(Array(Store.posts.enumerated()), id: \.element.id) { idx, p in postCard(p).appearIn(idx + 1).scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.8).offset(y: phase.isIdentity ? 0 : 10) } }
-                }
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
-            }
-            .background(Theme.cream.ignoresSafeArea())
-            .navigationBarHidden(true)
-        }
-    }
-    func postCard(_ p: DiscoverPost) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            JournalPagePreview(paper: [.pink, .dots, .lemon, .sky, .lilac, .hearts][p.colorIdx % 6],
-                               title: p.title,
-                               lines: [p.title, "贴纸和照片拼贴", "写下今天的故事", "留一页给明天"],
-                               sticker: p.emoji, colorIdx: p.colorIdx)
-                .aspectRatio(1.35, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
-            Text(p.title).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
-            Text(p.body).font(.system(size: 14)).foregroundStyle(Theme.sub).lineSpacing(4).lineLimit(2)
-            Divider().overlay(Theme.line)
-            HStack(spacing: 20) {
-                HStack(spacing: 8) {
-                    Circle().fill(Theme.primarySoft).frame(width: 32, height: 32)
-                        .overlay(Text(String(p.author.prefix(1)))
-                            .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(Theme.primary))
-                    Text(p.author).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
-                }
-                Spacer()
-                Button {
-                    if store.liked.contains(p.id) { store.liked.remove(p.id) } else { store.liked.insert(p.id) }
-                } label: {
-                    Label("\(p.likes + (store.liked.contains(p.id) ? 1 : 0))",
-                          systemImage: store.liked.contains(p.id) ? "heart.fill" : "heart")
-                        .foregroundStyle(store.liked.contains(p.id) ? Theme.primary : Theme.sub)
-                        .scaleEffect(store.liked.contains(p.id) ? 1.12 : 1)
-                        .symbolEffect(.bounce, value: store.liked.contains(p.id))
-                }
-                Button {
-                    if store.faved.contains(p.id) { store.faved.remove(p.id) } else { store.faved.insert(p.id) }
-                } label: {
-                    Image(systemName: store.faved.contains(p.id) ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(store.faved.contains(p.id) ? Theme.primary : Theme.sub)
-                }
-            }
-            .font(.system(size: 14, weight: .semibold))
-        }
-        .padding(14).cardStyle()
-    }
-}
-
 struct ProfileView: View {
     @EnvironmentObject var store: Store
     @State private var editingName = false
@@ -588,8 +566,6 @@ struct ProfileView: View {
                         statCard("book.closed.fill", "手账本", "\(store.journals.count) 本")
                         statCard("face.smiling.fill", "心情记录", "\(store.moods.count) 天")
                         statCard("flame.fill", "最长连续打卡", "\(bestStreak) 天")
-                        statCard("bookmark.fill", "收藏", "\(store.faved.count) 篇")
-                        statCard("heart.fill", "点赞", "\(store.liked.count) 篇")
                         statCard("checkmark.circle.fill", "习惯", "\(store.habits.count) 个")
                     }
                     SectionTitle(title: "个性化")
