@@ -20,8 +20,8 @@ final class Store: ObservableObject {
     init() {
         loading = true
         if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode([Journal].self, from: data), !decoded.isEmpty {
-            journals = decoded.map(Self.sanitized)
+           let decoded = try? JSONDecoder().decode([Journal].self, from: data) {
+            journals = decoded.map(Self.sanitized) // 删光也尊重，不复活示例
         } else {
             journals = [Self.sample()]
         }
@@ -56,12 +56,13 @@ final class Store: ObservableObject {
     private func saveMeta() {
         guard !loading else { return }
         let d = UserDefaults.standard
-        themeIdx = d.integer(forKey: "themeIdx")
-        darkMode = d.bool(forKey: "darkMode")
-        homeListLayout = d.bool(forKey: "homeListLayout")
         d.set(Array(liked), forKey: "liked"); d.set(Array(faved), forKey: "faved")
         d.set(nickname, forKey: "nickname"); d.set(moods, forKey: "moods")
         if let data = try? JSONEncoder().encode(habits) { d.set(data, forKey: "habits") }
+    }
+    func flushSave() { // 切后台立刻落盘，防抖窗口内被杀丢数据
+        saveWork?.cancel()
+        if let data = try? JSONEncoder().encode(journals) { try? data.write(to: fileURL, options: .atomic) }
     }
     func binding(for id: UUID) -> Binding<Journal> {
         Binding(get: { self.journals.first(where: { $0.id == id }) ?? Journal(title: "手账") },

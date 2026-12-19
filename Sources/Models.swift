@@ -199,7 +199,19 @@ enum Theme {
         Color(red: 0.99, green: 0.95, blue: 0.91), Color(red: 0.93, green: 0.97, blue: 0.96)
     ]
     static func color(_ idx: Int?) -> Color { palette[abs(idx ?? 0) % palette.count] }
-    static func softColor(_ idx: Int) -> Color { soft[abs(idx) % soft.count] }
+    // 封面浅色与 palette 同色系一一对应，避免封面底色和贴纸色对不上
+    static let coverSoft: [Color] = [
+        Color(red: 0.99, green: 0.92, blue: 0.92), Color(red: 0.99, green: 0.92, blue: 0.92),
+        Color(red: 0.98, green: 0.93, blue: 0.89), Color(red: 0.98, green: 0.95, blue: 0.88),
+        Color(red: 0.92, green: 0.96, blue: 0.93), Color(red: 0.92, green: 0.95, blue: 0.98),
+        Color(red: 0.95, green: 0.93, blue: 0.98), Color(red: 0.92, green: 0.96, blue: 0.96),
+        Color(red: 0.99, green: 0.93, blue: 0.94), Color(red: 0.93, green: 0.94, blue: 0.99),
+        Color(red: 0.96, green: 0.94, blue: 0.95), Color(red: 0.93, green: 0.92, blue: 0.94)
+    ]
+    static func softColor(_ idx: Int) -> Color { coverSoft[abs(idx) % coverSoft.count] }
+    static var primaryGradient: LinearGradient {
+        LinearGradient(colors: [primary, primary.opacity(0.78)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
 }
 
 // 设计规范：间距 4/8/12/16/20/24，页面边距 18，卡片圆角 20，内嵌圆角 14
@@ -221,7 +233,8 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 16, weight: .bold, design: .rounded))
             .frame(maxWidth: .infinity).frame(height: 50)
-            .foregroundStyle(.white).background(Theme.primary)
+            .foregroundStyle(.white).background(Theme.primaryGradient)
+            .shadow(color: Theme.primary.opacity(0.35), radius: 10, y: 4)
             .clipShape(RoundedRectangle(cornerRadius: Radius.button))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: configuration.isPressed)
@@ -253,7 +266,7 @@ extension View {
         self.background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).stroke(Theme.line, lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.05), radius: 10, y: 3)
+            .shadow(color: Color.black.opacity(0.07), radius: 14, y: 5)
     }
 }
 
@@ -571,4 +584,25 @@ struct AppearModifier: ViewModifier {
 }
 extension View {
     func appearIn(_ index: Int = 0) -> some View { modifier(AppearModifier(index: index)) }
+}
+
+// 全局背景：奶油渐变 + 柔和色晕，告别死白底
+struct AppBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Theme.cream, Theme.primarySoft.opacity(Theme.dark ? 0.5 : 0.55), Theme.cream],
+                           startPoint: .top, endPoint: .bottom)
+            Circle().fill(Theme.primary.opacity(0.10)).frame(width: 280, height: 280)
+                .blur(radius: 60).offset(x: 150, y: -320)
+            Circle().fill(Theme.mustard.opacity(0.10)).frame(width: 240, height: 240)
+                .blur(radius: 60).offset(x: -160, y: 300)
+        }.ignoresSafeArea()
+    }
+}
+func relativeDateText(_ date: Date) -> String {
+    let cal = Calendar.current
+    if cal.isDateInToday(date) { return "今天" }
+    if cal.isDateInYesterday(date) { return "昨天" }
+    let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日"
+    return f.string(from: date)
 }

@@ -8,19 +8,25 @@ struct PageCanvasView: View {
         ZStack {
             PaperBackground(paper: page.paper).zIndex(0)
             Canvas { ctx, s in
-                for stroke in page.strokes where stroke.points.count > 1 {
+                for stroke in page.strokes where !stroke.points.isEmpty {
+                    let hl = stroke.highlighter ?? false
+                    let w = stroke.eraser ? 22 : (hl ? max(stroke.width * 4, 14) : stroke.width)
+                    ctx.blendMode = stroke.eraser ? .clear : .normal
+                    let color: Color = Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
+                    if stroke.points.count == 1 {
+                        let c = CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height)
+                        ctx.fill(Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - w / 2, width: w, height: w)), with: .color(color))
+                        continue
+                    }
                     var path = Path()
                     path.move(to: CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height))
                     for pt in stroke.points.dropFirst() {
                         path.addLine(to: CGPoint(x: pt.x * s.width, y: pt.y * s.height))
                     }
-                    let hl = stroke.highlighter ?? false
-                    let color: Color = stroke.eraser ? page.paper.base
-                        : Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
-                    let w = stroke.eraser ? 22 : (hl ? max(stroke.width * 4, 14) : stroke.width)
                     ctx.stroke(path, with: .color(color),
                                style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
                 }
+                ctx.blendMode = .normal
             }.zIndex(1)
             ForEach(page.elements.sorted(by: { $0.z < $1.z })) { el in
                 ElementContent(el: el)
@@ -41,34 +47,54 @@ struct CoverView: View {
     let journal: Journal
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Theme.softColor(journal.coverIdx ?? 0)
+            LinearGradient(colors: [Theme.softColor(journal.coverIdx ?? 0),
+                                    Theme.color(journal.coverIdx).opacity(0.28)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
             pattern
+            // 书脊
+            HStack(spacing: 0) {
+                Rectangle().fill(Theme.color(journal.coverIdx).opacity(0.55)).frame(width: 9)
+                Rectangle().fill(Color.white.opacity(0.45)).frame(width: 2)
+                Spacer()
+            }
+            // 大贴纸水印
+            StickerView(kind: normalizedSticker(journal.coverEmoji ?? "heart"),
+                        color: Theme.color(journal.coverIdx).opacity(0.20), size: 92)
+                .rotationEffect(.degrees(14))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .offset(x: 18, y: 18)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) {
-                    Capsule().fill(Theme.color(journal.coverIdx).opacity(0.65))
-                        .frame(width: 36, height: 4)
+                    Capsule().fill(Theme.color(journal.coverIdx).opacity(0.8)).frame(width: 36, height: 4)
                     Spacer()
                     StickerView(kind: normalizedSticker(journal.coverEmoji ?? "heart"),
-                                color: Theme.color(journal.coverIdx), size: 38)
+                                color: Theme.color(journal.coverIdx), size: 34)
                         .rotationEffect(.degrees(8))
+                        .shadow(color: Theme.color(journal.coverIdx).opacity(0.4), radius: 5, y: 3)
                 }
                 Text(journal.title)
-                    .font(styledFont(19, style: journal.coverTitleStyle ?? 0))
+                    .font(styledFont(20, style: journal.coverTitleStyle ?? 0))
                     .foregroundStyle(Color(red: 0.18, green: 0.16, blue: 0.20))
                     .lineLimit(2)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(Color.white.opacity(0.72))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                 Spacer(minLength: 0)
                 HStack(spacing: 5) {
                     Image(systemName: "book.pages.fill").font(.system(size: 11, weight: .semibold))
-                    Text("共 \(journal.pages.count) 页").font(.system(size: 11, weight: .semibold))
+                    Text("共 \(journal.pages.count) 页").font(.system(size: 11, weight: .bold))
                 }
-                .foregroundStyle(Color(red: 0.48, green: 0.46, blue: 0.50))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(Theme.color(journal.coverIdx).opacity(0.85))
+                .clipShape(Capsule())
             }
-            .padding(14)
+            .padding(.leading, 22).padding(.trailing, 14).padding(.vertical, 14)
             RoundedRectangle(cornerRadius: 3)
-                .fill(Theme.color(journal.coverIdx).opacity(0.4))
+                .fill(Theme.color(journal.coverIdx).opacity(0.45))
                 .frame(width: 54, height: 14)
                 .rotationEffect(.degrees(-4))
-                .offset(x: 18, y: -6)
+                .offset(x: 24, y: -6)
         }
     }
     @ViewBuilder var pattern: some View {
@@ -223,7 +249,7 @@ struct JournalPreviewView: View {
             .animation(.spring(response: 0.5, dampingFraction: 0.85), value: pageIndex)
             bottomBar
         }
-        .background(Theme.cream.ignoresSafeArea())
+        .background(AppBackground())
         .toolbar(.hidden, for: .tabBar)
         .onAppear { store.tabBarHideCount += 1 }
         .onDisappear { store.tabBarHideCount = max(0, store.tabBarHideCount - 1) }

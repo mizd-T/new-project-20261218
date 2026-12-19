@@ -189,7 +189,7 @@ struct ElementContent: View, Equatable {
             TapeView(color: Theme.color(el.colorIdx))
         case .note:
             Text(el.text).font(styledFont(el.fontSize, style: el.fontStyle))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(Color(red: 0.18, green: 0.16, blue: 0.20))
                 .padding(14)
                 .background(Theme.softColor(el.colorIdx ?? 2))
                 .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -251,6 +251,14 @@ struct CachedPhoto: View {
 // 第二个元素的手势更新时发现锁被占，直接忽略其变换。
 final class ElementGestureLock {
     var activeID: UUID?
+    var lastTouch = Date.distantPast
+    // 手势被系统取消时 onEnded 可能不来，锁过期自动释放，避免所有元素拖不动
+    func claim(_ id: UUID) -> Bool {
+        if activeID == nil || activeID == id || Date().timeIntervalSince(lastTouch) > 1.2 {
+            activeID = id; lastTouch = Date(); return true
+        }
+        return false
+    }
 }
 
 struct DraggableElement: View {
@@ -278,11 +286,17 @@ struct DraggableElement: View {
         case .sticker: return CGSize(width: el.fontSize, height: el.fontSize)
         case .text:
             let w = ElementContent.textWidth(el)
-            let lines = max(1, ceil(CGFloat(el.text.count) * CGFloat(el.fontSize) * 0.62 / max(w, 1)))
-            return CGSize(width: w, height: CGFloat(el.fontSize) * 1.25 * lines)
+            let h = (el.text as NSString).boundingRect(
+                with: CGSize(width: w, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: UIFont.systemFont(ofSize: CGFloat(el.fontSize), weight: .bold)],
+                context: nil).height
+            return CGSize(width: w, height: max(CGFloat(el.fontSize) * 1.25, ceil(h) + 4))
         case .note:
             let w = min(240, max(90, CGFloat(el.text.count) * CGFloat(el.fontSize) * 0.7 + 28))
-            return CGSize(width: w, height: CGFloat(el.fontSize) * 1.3 + 28)
+            let lines = max(1, el.text.split(separator: "\n", omittingEmptySubsequences: false).count)
+            let wrapped = max(lines, Int(ceil(CGFloat(el.text.count) * CGFloat(el.fontSize) * 0.62 / max(w - 28, 1))))
+            return CGSize(width: w, height: CGFloat(el.fontSize) * 1.3 * CGFloat(wrapped) + 28)
         case .stamp:
             return CGSize(width: CGFloat(el.text.count) * 16 + 24, height: 36)
         case .sketch: return CGSize(width: 40, height: 40)
@@ -356,8 +370,7 @@ struct DraggableElement: View {
             .simultaneously(with: RotationGesture())
             .updating($gesture) { value, state, _ in
                 // 互斥：先到先得，锁被其他元素占时本元素不响应
-                if lock.activeID == nil { lock.activeID = el.id }
-                guard lock.activeID == el.id else { return }
+                guard lock.claim(el.id) else { return }
                 if let drag = value.first?.first {
                     state.translation = drag.translation
                 }
@@ -437,10 +450,11 @@ struct EditorView: View {
     func commitElement(_ e: JournalElement) {
         let pi = min(pageIndex, journal.pages.count - 1)
         guard let i = journal.pages[pi].elements.firstIndex(where: { $0.id == e.id }) else { return }
+        if journal.pages[pi].elements[i] != e { snapshot() } // 拖动/缩放/旋转可撤销
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) { journal.pages[pi].elements[i] = e }
     }
-    var selectedIndex: Int? { journal.pages[pageIndex].elements.firstIndex(where: { $0.id == selected }) }
+    var selectedIndex: Int? { guard journal.pages.indices.contains(pageIndex) else { return nil }; return journal.pages[pageIndex].elements.firstIndex(where: { $0.id == selected }) }
     func clampPage() {
         if journal.pages.isEmpty { journal.pages = [JournalPage()] }
         pageIndex = min(max(0, pageIndex), journal.pages.count - 1)
@@ -483,25 +497,32 @@ struct EditorView: View {
                                   highlighter: brushMode == 2))
             }
             for stroke in all {
-                guard stroke.points.count > 1 else { continue }
+                guard !stroke.points.isEmpty else { continue }
+                let hl = stroke.highlighter ?? false
+                let w = stroke.eraser ? 22 : (hl ? max(stroke.width * 4, 14) : stroke.width)
+                ctx.blendMode = stroke.eraser ? .clear : .normal // 橡皮真擦除，不涂纸色块
+                let color: Color = Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
+                if stroke.points.count == 1 {
+                    let c = CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height)
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - w / 2, width: w, height: w)),
+                             with: .color(color))
+                    continue
+                }
                 var path = Path()
                 path.move(to: CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height))
                 for pt in stroke.points.dropFirst() {
                     path.addLine(to: CGPoint(x: pt.x * s.width, y: pt.y * s.height))
                 }
-                let hl = stroke.highlighter ?? false
-                let color: Color = stroke.eraser ? journal.pages[pageIndex].paper.base
-                    : Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
-                let w = stroke.eraser ? 22 : (hl ? max(stroke.width * 4, 14) : stroke.width)
                 ctx.stroke(path, with: .color(color),
                            style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
             }
+            ctx.blendMode = .normal
         }
         .allowsHitTesting(brushMode != 0)
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { v in currentStroke.append(CGPoint(x: v.location.x / size.width, y: v.location.y / size.height)) }
+            .onChanged { v in currentStroke.append(CGPoint(x: min(1, max(0, v.location.x / size.width)), y: min(1, max(0, v.location.y / size.height)))) }
             .onEnded { _ in
-                if currentStroke.count > 1 {
+                if !currentStroke.isEmpty {
                     snapshot()
                     journal.pages[pageIndex].strokes.append(Stroke(points: currentStroke, width: brushWidth,
                                                   eraser: brushMode == 3, colorIdx: brushColor,
@@ -695,7 +716,7 @@ struct EditorView: View {
             .animation(.spring(response: 0.52, dampingFraction: 0.86), value: pageIndex)
             toolBar
         }
-        .background(Theme.cream.ignoresSafeArea())
+        .background(AppBackground())
         .overlay(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 if brushMode != 0 { brushPill }
@@ -740,10 +761,10 @@ struct EditorView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { if let last = undoStack.popLast() { redoStack.append(journal); journal = last } } label: {
+                Button { if let last = undoStack.popLast() { redoStack.append(journal); journal = last; selected = nil; clampPage() } } label: {
                     Image(systemName: "arrow.uturn.backward")
                 }.disabled(undoStack.isEmpty)
-                Button { if let next = redoStack.popLast() { undoStack.append(journal); journal = next } } label: {
+                Button { if let next = redoStack.popLast() { undoStack.append(journal); journal = next; selected = nil; clampPage() } } label: {
                     Image(systemName: "arrow.uturn.forward")
                 }.disabled(redoStack.isEmpty)
                 Button { exportImage = renderExport(); showExport = exportImage != nil } label: {
@@ -759,14 +780,17 @@ struct EditorView: View {
         .alert("修改文字", isPresented: $showEditText) {
             TextField("文字", text: $editingText)
             Button("取消", role: .cancel) {}
-            Button("保存") { if let i = selectedIndex { snapshot(); journal.pages[pageIndex].elements[i].text = editingText } }
+            Button("保存") { let t = editingText.trimmingCharacters(in: .whitespacesAndNewlines); if let i = selectedIndex, !t.isEmpty { snapshot(); journal.pages[pageIndex].elements[i].text = t } }
         }
         .sheet(isPresented: $showExport) { exportSheet }
         .onChange(of: photoItem) { _, item in
             Task {
                 if let data = try? await item?.loadTransferable(type: Data.self) {
-                    addElement(JournalElement(kind: .image, y: 0.45, imageData: data))
+                    // 压缩后再存，避免原图塞爆 JSON 导致保存卡顿
+                    let small = Self.downscaledJPEG(data) ?? data
+                    addElement(JournalElement(kind: .image, y: 0.45, imageData: small))
                 }
+                photoItem = nil // 允许重复选同一张
             }
         }
     }
@@ -809,7 +833,7 @@ struct EditorView: View {
                         Slider(value: $textSize, in: 14...44, step: 1).tint(Theme.primary)
                     }
                     Button("贴到手账上") {
-                        if !textDraft.isEmpty {
+                        if !textDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             addElement(JournalElement(kind: .text, text: textDraft, y: 0.4,
                                                       fontSize: textSize, colorIdx: textColor, fontStyle: textStyle))
                         }
@@ -819,7 +843,7 @@ struct EditorView: View {
                     .foregroundStyle(.white).background(Theme.primary)
                     .clipShape(RoundedRectangle(cornerRadius: 26))
                     Button("做成便签贴纸") {
-                        if !textDraft.isEmpty {
+                        if !textDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             addElement(JournalElement(kind: .note, text: textDraft, y: 0.6,
                                                       fontSize: min(textSize, 20), colorIdx: textColor, fontStyle: textStyle))
                         }
@@ -960,7 +984,7 @@ struct EditorView: View {
     }
 
     func brushModeButton(_ title: String, _ icon: String, _ mode: Int) -> some View {
-        Button { brushMode = mode; if mode == 0 { showBrush = false } } label: {
+        Button { brushMode = mode; showBrush = false } label: {
             VStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 22))
                 Text(title).font(.system(size: 12, weight: .bold))
@@ -990,28 +1014,46 @@ struct EditorView: View {
         }
     }
 
+    static func downscaledJPEG(_ data: Data) -> Data? {
+        guard let img = UIImage(data: data) else { return nil }
+        let maxSide: CGFloat = 1200
+        let scale = min(1, maxSide / max(img.size.width, img.size.height))
+        if scale >= 1 { return img.jpegData(compressionQuality: 0.82) }
+        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let resized = renderer.image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        return resized.jpegData(compressionQuality: 0.82)
+    }
     @MainActor func renderExport() -> UIImage? {
         let size = CGSize(width: 750, height: 1000)
+        // 导出比例与编辑画布一致（画布宽约343 -> 750），涂鸦在元素下层与编辑一致
+        let k: CGFloat = 750.0 / 343.0
         let view = ZStack {
             PaperBackground(paper: journal.pages[pageIndex].paper)
-            ForEach(journal.pages[pageIndex].elements.sorted(by: { $0.z < $1.z })) { el in
-                ElementContent(el: el).scaleEffect(el.scale * 1.9).rotationEffect(.degrees(el.rotation))
-                    .position(x: el.x * size.width, y: el.y * size.height)
-            }
             Canvas { ctx, s in
-                for stroke in journal.pages[pageIndex].strokes where stroke.points.count > 1 {
+                for stroke in journal.pages[pageIndex].strokes where !stroke.points.isEmpty {
+                    let hl = stroke.highlighter ?? false
+                    let w = stroke.eraser ? 22 * k : (hl ? max(stroke.width * 4, 14) * k : stroke.width * k)
+                    ctx.blendMode = stroke.eraser ? .clear : .normal
+                    let color: Color = Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
+                    if stroke.points.count == 1 {
+                        let c = CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height)
+                        ctx.fill(Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - w / 2, width: w, height: w)), with: .color(color))
+                        continue
+                    }
                     var path = Path()
                     path.move(to: CGPoint(x: stroke.points[0].x * s.width, y: stroke.points[0].y * s.height))
                     for pt in stroke.points.dropFirst() {
                         path.addLine(to: CGPoint(x: pt.x * s.width, y: pt.y * s.height))
                     }
-                    let hl = stroke.highlighter ?? false
-                    let color: Color = stroke.eraser ? journal.pages[pageIndex].paper.base
-                        : Theme.color(stroke.colorIdx).opacity(hl ? 0.35 : 0.9)
-                    let w = stroke.eraser ? 44 : (hl ? max(stroke.width * 8, 28) : stroke.width * 2)
                     ctx.stroke(path, with: .color(color),
                                style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
                 }
+                ctx.blendMode = .normal
+            }
+            ForEach(journal.pages[pageIndex].elements.sorted(by: { $0.z < $1.z })) { el in
+                ElementContent(el: el).scaleEffect(el.scale * k).rotationEffect(.degrees(el.rotation))
+                    .position(x: el.x * size.width, y: el.y * size.height)
             }
         }.frame(width: size.width, height: size.height)
         let renderer = ImageRenderer(content: view)

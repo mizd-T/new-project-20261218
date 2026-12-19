@@ -3,8 +3,10 @@ import SwiftUI
 @main
 struct VintageJournalApp: App {
     @StateObject private var store = Store()
+    @Environment(\.scenePhase) private var scenePhase
     var body: some Scene {
         WindowGroup { ContentView().environmentObject(store).tint(Theme.primary).preferredColorScheme(store.darkMode ? .dark : .light) }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { store.flushSave() } }
     }
 }
 
@@ -51,6 +53,8 @@ struct ContentView: View {
             .contentShape(Rectangle())
             .background(tab == idx ? Theme.primarySoft : Color.clear)
             .clipShape(Capsule())
+            .scaleEffect(tab == idx ? 1.04 : 1)
+            .animation(.spring(response: 0.4, dampingFraction: 0.65), value: tab)
         }
         .buttonStyle(.plain)
     }
@@ -80,13 +84,15 @@ struct Header: View {
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Theme.primary)
-                .frame(width: 48, height: 48)
-                .background(Theme.primarySoft)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.inner))
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 50, height: 50)
+                .background(Theme.primaryGradient)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .shadow(color: Theme.primary.opacity(0.35), radius: 8, y: 4)
+                .rotationEffect(.degrees(-4))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+                Text(title).font(.system(size: 28, weight: .heavy, design: .rounded)).foregroundStyle(Theme.ink)
                 Text(sub).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.sub)
             }
             Spacer()
@@ -162,6 +168,7 @@ struct HomeView: View {
     @State private var renaming: Journal?
     @State private var renameText = ""
     @State private var coverEditing: Journal?
+    @State private var deleting: Journal?
     var dateText: String {
         let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 EEEE"
         return f.string(from: Date())
@@ -170,7 +177,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
-                    Header(title: "贴贴手账", sub: dateText + " · 记录今天的小事", icon: "book.closed.fill")
+                    heroHeader.appearIn(0)
                     moodCard.appearIn(1)
                     HStack {
                         SectionTitle(title: "我的手账本", trailing: "\(store.journals.count) 本")
@@ -202,13 +209,14 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
-            .background(Theme.cream.ignoresSafeArea())
+            .background(AppBackground())
             .navigationBarHidden(true)
             .alert("新建手账本", isPresented: $showNew) {
                 TextField("本子名，比如：快乐日常", text: $newName)
                 Button("取消", role: .cancel) {}
                 Button("创建") {
-                    var j = Journal(title: newName.isEmpty ? "快乐日常" : newName)
+                    let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    var j = Journal(title: trimmed.isEmpty ? "快乐日常" : trimmed)
                     let covers = ["flower", "heart", "star", "cloud", "sun", "cat"]
                     j.coverEmoji = covers[store.journals.count % covers.count]
                     j.coverIdx = store.journals.count % 7
@@ -221,12 +229,37 @@ struct HomeView: View {
                 }
             }
             .sheet(item: $coverEditing) { j in CoverEditSheet(journal: store.binding(for: j.id)) }
+            .alert("删除这本手账？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                Button("取消", role: .cancel) { deleting = nil }
+                Button("删除", role: .destructive) { if let d = deleting { store.delete(d.id) }; deleting = nil }
+            } message: { Text("「\(deleting?.title ?? "")」和里面的页都会删掉，不能恢复。") }
             .alert("重命名", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("本子名", text: $renameText)
                 Button("取消", role: .cancel) { renaming = nil }
-                Button("保存") { if let r = renaming { store.rename(r.id, renameText) }; renaming = nil }
+                Button("保存") { let t = renameText.trimmingCharacters(in: .whitespacesAndNewlines); if let r = renaming, !t.isEmpty { store.rename(r.id, t) }; renaming = nil }
             }
         }
+    }
+
+    var heroHeader: some View {
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 26).fill(Theme.primaryGradient)
+            Circle().fill(Color.white.opacity(0.16)).frame(width: 150, height: 150).offset(x: 240, y: -55)
+            Circle().fill(Color.white.opacity(0.10)).frame(width: 90, height: 90).offset(x: 285, y: 45)
+            StickerView(kind: "sparkle", color: .white.opacity(0.85), size: 26).offset(x: 300, y: -28)
+            StickerView(kind: "heart", color: .white.opacity(0.55), size: 20).rotationEffect(.degrees(12)).offset(x: 268, y: 30)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(dateText).font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Color.white.opacity(0.22)).clipShape(Capsule())
+                Text("贴贴手账").font(.system(size: 32, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                Text("把今天的小事，贴成一页好看的。")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+            }.padding(20)
+        }
+        .frame(height: 128)
+        .shadow(color: Theme.primary.opacity(0.35), radius: 16, y: 8)
     }
     var moodCard: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -265,7 +298,7 @@ struct HomeView: View {
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
                 Text(j.title).font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.ink).lineLimit(1)
-                Text("共 \(j.pages.count) 页 · \(j.updated.formatted(date: .abbreviated, time: .shortened))")
+                Text("共 \(j.pages.count) 页 · \(relativeDateText(j.updated))更新")
                     .font(.system(size: 11)).foregroundStyle(Theme.sub).lineLimit(1)
             }
             .padding(12).cardStyle()
@@ -274,7 +307,7 @@ struct HomeView: View {
         .contextMenu {
             Button { renaming = j; renameText = j.title } label: { Label("重命名", systemImage: "pencil") }
             Button { coverEditing = j } label: { Label("自定义封面", systemImage: "paintpalette.fill") }
-            Button(role: .destructive) { store.delete(j.id) } label: { Label("删除", systemImage: "trash") }
+            Button(role: .destructive) { deleting = j } label: { Label("删除", systemImage: "trash") }
         }
     }
 }
@@ -291,7 +324,7 @@ extension HomeView {
                     Text(j.title).font(.system(size: 16, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.ink).lineLimit(1)
                     Text("共 \(j.pages.count) 页").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.primary)
-                    Text(j.updated.formatted(date: .abbreviated, time: .shortened))
+                    Text(relativeDateText(j.updated) + "更新")
                         .font(.system(size: 11)).foregroundStyle(Theme.sub)
                 }
                 Spacer()
@@ -303,7 +336,7 @@ extension HomeView {
         .contextMenu {
             Button { renaming = j; renameText = j.title } label: { Label("重命名", systemImage: "pencil") }
             Button { coverEditing = j } label: { Label("自定义封面", systemImage: "paintpalette.fill") }
-            Button(role: .destructive) { store.delete(j.id) } label: { Label("删除", systemImage: "trash") }
+            Button(role: .destructive) { deleting = j } label: { Label("删除", systemImage: "trash") }
         }
     }
 }
@@ -358,7 +391,7 @@ struct TemplatesView: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
-            .background(Theme.cream.ignoresSafeArea())
+            .background(AppBackground())
             .navigationBarHidden(true)
             .animation(.easeInOut(duration: 0.25), value: category)
             .navigationDestination(item: $applied) { j in JournalPreviewView(journal: store.binding(for: j.id)) }
@@ -374,7 +407,7 @@ struct TemplatesView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(t.name).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                 Spacer()
-                Text(t.free ? "免费" : "会员")
+                Text(t.free ? "免费" : "精选")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(t.free ? Theme.sage : Theme.sub)
                     .padding(.horizontal, 8).padding(.vertical, 3)
@@ -424,13 +457,13 @@ struct CheckinView: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
-            .background(Theme.cream.ignoresSafeArea())
+            .background(AppBackground())
             .navigationBarHidden(true)
             .alert("新建习惯", isPresented: $showAdd) {
                 TextField("习惯名，比如：早睡", text: $habitName)
                 Button("取消", role: .cancel) {}
                 Button("添加") {
-                    if !habitName.isEmpty { store.habits.append(Habit(name: habitName, emoji: habitIcon)) }
+                    let t = habitName.trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty && !store.habits.contains(where: { $0.name == t }) { store.habits.append(Habit(name: t, emoji: habitIcon)) }
                 }
             }
         }
@@ -635,7 +668,7 @@ struct ProfileView: View {
                     }
                     .padding(16).cardStyle()
                     SectionTitle(title: "我的记录")
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
                         statCard("book.closed.fill", "手账本", "\(store.journals.count) 本")
                         statCard("face.smiling.fill", "心情记录", "\(store.moods.count) 天")
                         statCard("flame.fill", "最长连续打卡", "\(bestStreak) 天")
@@ -689,12 +722,12 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 96)
             }
-            .background(Theme.cream.ignoresSafeArea())
+            .background(AppBackground())
             .navigationBarHidden(true)
             .alert("昵称", isPresented: $editingName) {
                 TextField("昵称", text: $nameText)
                 Button("取消", role: .cancel) {}
-                Button("保存") { if !nameText.isEmpty { store.nickname = nameText } }
+                Button("保存") { let t = nameText.trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty { store.nickname = String(t.prefix(12)) } }
             }
         }
     }
@@ -717,7 +750,6 @@ struct ProfileView: View {
             Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
             Spacer()
             Text(value).font(.system(size: 12)).foregroundStyle(Theme.sub)
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.line)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
