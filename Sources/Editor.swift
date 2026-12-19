@@ -537,32 +537,28 @@ struct EditorView: View {
     @ViewBuilder
     var selectionBar: some View {
         if let i = selectedIndex {
+            let kind = journal.pages[pageIndex].elements[i].kind
             HStack(spacing: 2) {
-                    if journal.pages[pageIndex].elements[i].kind == .sticker {
-                        barButton("换色", "paintpalette.fill") {
-                            snapshot()
-                            journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
-                        }
-                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.pages[pageIndex].elements[i].fontSize += 6 }
-                        barButton("缩小", "minus.magnifyingglass") {
-                            snapshot(); journal.pages[pageIndex].elements[i].fontSize = max(20, journal.pages[pageIndex].elements[i].fontSize - 6)
-                        }
+                if kind == .text || kind == .note {
+                    // 文字精简：改字/换色/字体/删除，缩放靠双指捏合
+                    barButton("改字", "pencil") { editingText = journal.pages[pageIndex].elements[i].text; showEditText = true }
+                    barButton("换色", "paintpalette.fill") {
+                        snapshot()
+                        journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
                     }
-                    if journal.pages[pageIndex].elements[i].kind == .text || journal.pages[pageIndex].elements[i].kind == .note {
-                        barButton("改字", "pencil") { editingText = journal.pages[pageIndex].elements[i].text; showEditText = true }
-                        barButton("换色", "paintpalette.fill") {
-                            snapshot()
-                            journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
-                        }
-                        barButton("字体", "textformat") {
-                            snapshot()
-                            journal.pages[pageIndex].elements[i].fontStyle = ((journal.pages[pageIndex].elements[i].fontStyle ?? 0) + 1) % fontStyleNames.count
-                        }
-                        barButton("放大", "plus.magnifyingglass") { snapshot(); journal.pages[pageIndex].elements[i].fontSize += 3 }
-                        barButton("缩小", "minus.magnifyingglass") {
-                            snapshot(); journal.pages[pageIndex].elements[i].fontSize = max(11, journal.pages[pageIndex].elements[i].fontSize - 3)
-                        }
+                    barButton("字体", "textformat") {
+                        snapshot()
+                        journal.pages[pageIndex].elements[i].fontStyle = ((journal.pages[pageIndex].elements[i].fontStyle ?? 0) + 1) % fontStyleNames.count
                     }
+                } else if kind == .sticker {
+                    barButton("换色", "paintpalette.fill") {
+                        snapshot()
+                        journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
+                    }
+                    barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
+                    barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
+                } else {
+                    // 照片/胶带/印章：复制/上移/下移/删除
                     barButton("复制", "doc.on.doc.fill") {
                         var copy = journal.pages[pageIndex].elements[i]
                         copy.id = UUID(); copy.x = min(0.9, copy.x + 0.07); copy.y = min(0.92, copy.y + 0.05)
@@ -570,16 +566,12 @@ struct EditorView: View {
                     }
                     barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
                     barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
-                    barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
+                }
+                barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
             }
-            // 宽度随工具数量伸缩：4个短胶囊、9个长胶囊，不拉满等分
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(Theme.card.opacity(0.96))
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.10), radius: 10, y: 4)
-            .animation(.spring(response: 0.4, dampingFraction: 0.85),
-                       value: journal.pages[pageIndex].elements[i].kind)
+            .liquidGlassCapsule()
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: kind)
             .transition(.opacity.combined(with: .offset(y: 8)))
         }
     }
