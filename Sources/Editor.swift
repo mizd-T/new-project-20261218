@@ -246,16 +246,30 @@ struct CachedPhoto: View {
 // - 松手一次性提交完整元素（位置+缩放+旋转一起），且禁用隐式动画，提交帧与手势帧位置一致，无重影
 // - 尺寸按种类确定性计算，不用 GeometryReader 测量反馈（旧版测量回写引发框尺寸跳变）
 // - 无入场 pop 动画（旧版身份重建时会重播缩放/透明度，看起来像闪烁双影）
+// 手势互斥锁：同一时间只允许一个元素被拖动/缩放/旋转。
+// 普通引用类型不触发父视图重渲染，避免拖动起手顿挫；
+// 第二个元素的手势更新时发现锁被占，直接忽略其变换。
+final class ElementGestureLock {
+    var activeID: UUID?
+}
+
 struct DraggableElement: View {
     let el: JournalElement
     let canvas: CGSize
     let selected: Bool
+    let lock: ElementGestureLock
     let onSelect: () -> Void
     let onCommit: (JournalElement) -> Void
 
-    @GestureState private var dragT: CGSize = .zero
-    @GestureState private var mag: CGFloat = 1
-    @GestureState private var rot: Angle = .zero
+    struct TransformState: Equatable {
+        var translation: CGSize = .zero
+        var mag: CGFloat = 1
+        var rot: Angle = .zero
+    }
+    @GestureState private var gesture = TransformState()
+    var dragT: CGSize { gesture.translation }
+    var mag: CGFloat { gesture.mag }
+    var rot: Angle { gesture.rot }
 
     static func contentSize(_ el: JournalElement) -> CGSize {
         switch el.kind {
@@ -308,6 +322,7 @@ struct DraggableElement: View {
     }
 
     var body: some View {
+        let cs = Self.contentSize(el)
         ElementContent(el: el).equatable()
             .overlay {
                 if selected {
@@ -321,27 +336,50 @@ struct DraggableElement: View {
                 }
             }
             .compositingGroup()
+            .frame(width: cs.width, height: cs.height)
+            .contentShape(Rectangle().inset(by: -12))
             .scaleEffect(liveScale)
             .rotationEffect(.degrees(liveRotation))
-            .contentShape(Rectangle().inset(by: -10))
-            .position(liveCenter)
+            .gesture(transformGesture)
+            .onTapGesture { if lock.activeID == nil { onSelect() } }
+            .offset(x: liveCenter.x - canvas.width / 2,
+                    y: liveCenter.y - canvas.height / 2)
             .transaction { $0.animation = nil }
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .updating($dragT) { v, state, _ in state = v.translation }
-                    .onEnded { v in
-                        if abs(v.translation.width) > 0.5 || abs(v.translation.height) > 0.5
-                            || mag != 1 || rot != .zero {
-                            commit(translation: v.translation, mag: mag, rot: rot)
-                        }
-                        onSelect()
-                    }
-                    .simultaneously(with: MagnificationGesture()
-                        .updating($mag) { v, state, _ in state = v })
-                    .simultaneously(with: RotationGesture()
-                        .updating($rot) { v, state, _ in state = v })
-            )
-            .onTapGesture { onSelect() }
+    }
+
+    // 拖拽 + 双指捏合缩放 + 双指旋转同时识别，统一 GestureState、统一提交。
+    // 旧版手势挂在 .position 之后，元素命中区撑满整个画布，
+    // 两个手指落在不同元素上会同时拖动两个，且捏合被拖拽吞掉。
+    var transformGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .simultaneously(with: MagnificationGesture())
+            .simultaneously(with: RotationGesture())
+            .updating($gesture) { value, state, _ in
+                // 互斥：先到先得，锁被其他元素占时本元素不响应
+                if lock.activeID == nil { lock.activeID = el.id }
+                guard lock.activeID == el.id else { return }
+                if let drag = value.first?.first {
+                    state.translation = drag.translation
+                }
+                if let m = value.first?.second {
+                    state.mag = m
+                }
+                if let r = value.second {
+                    state.rot = r
+                }
+            }
+            .onEnded { value in
+                guard lock.activeID == el.id else { return }
+                lock.activeID = nil
+                let translation = value.first?.first?.translation ?? gesture.translation
+                let m = value.first?.second ?? gesture.mag
+                let r = value.second ?? gesture.rot
+                if abs(translation.width) > 0.5 || abs(translation.height) > 0.5
+                    || m != 1 || r != .zero {
+                    commit(translation: translation, mag: m, rot: r)
+                }
+                onSelect()
+            }
     }
 
     var handle: some View {
@@ -369,6 +407,7 @@ struct EditorView: View {
     @State private var showPages = false
     @State private var pageDir = 1
     @State private var selected: UUID?
+    @State private var gestureLock = ElementGestureLock()
     @State private var brushMode = 0 // 0 off, 1 pen, 2 highlighter, 3 eraser
     @State private var brushColor = 0
     @State private var brushWidth: Double = 3
@@ -481,9 +520,11 @@ struct EditorView: View {
             strokesCanvas(size: size).zIndex(1)
             ForEach(journal.pages[min(pageIndex, journal.pages.count - 1)].elements) { el in
                 DraggableElement(el: el, canvas: size, selected: selected == el.id,
+                                 lock: gestureLock,
                                  onSelect: { if selected != el.id { selected = el.id } },
                                  onCommit: commitElement)
                     .id(el.id)
+                    .allowsHitTesting(brushMode == 0)
                     .zIndex(10 + Double(max(0, el.z)))
             }
         }
