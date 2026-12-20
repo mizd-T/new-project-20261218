@@ -251,23 +251,36 @@ struct CachedPhoto: View {
 // 第二个元素的手势更新时发现锁被占，直接忽略其变换。
 final class ElementGestureLock {
     var activeID: UUID?
+    var activeKind: String?
     var lastTouch = Date.distantPast
     // 手势被系统取消时 onEnded 可能不来，锁过期自动释放，避免所有元素拖不动
-    func claim(_ id: UUID) -> Bool {
-        if activeID == nil || activeID == id || Date().timeIntervalSince(lastTouch) > 1.2 {
-            activeID = id; lastTouch = Date(); return true
+    // kind 区分本体拖动/手柄拖动：同一元素两种手势也不能同时响应
+    func claim(_ id: UUID, kind: String = "move") -> Bool {
+        if activeID == nil || (activeID == id && activeKind == kind)
+            || Date().timeIntervalSince(lastTouch) > 1.2 {
+            activeID = id; activeKind = kind; lastTouch = Date(); return true
         }
         return false
+    }
+    func release(_ id: UUID, kind: String) {
+        if activeID == id && activeKind == kind { activeID = nil; activeKind = nil }
     }
 }
 
 struct DraggableElement: View {
     let el: JournalElement
     let canvas: CGSize
+    var canvasOrigin: CGPoint = .zero
     let selected: Bool
     let lock: ElementGestureLock
     let onSelect: () -> Void
     let onCommit: (JournalElement) -> Void
+    var onDoubleTap: () -> Void = {}
+    var onDuplicate: () -> Void = {}
+    var onDelete: () -> Void = {}
+    var onLayer: (Int) -> Void = { _ in }
+    var onEdit: () -> Void = {}
+    var onGuide: (Bool, Bool) -> Void = { _, _ in }
 
     struct TransformState: Equatable {
         var translation: CGSize = .zero
@@ -275,9 +288,18 @@ struct DraggableElement: View {
         var rot: Angle = .zero
     }
     @GestureState private var gesture = TransformState()
+    struct HandleState: Equatable {
+        var start: CGPoint? = nil
+        var mag: CGFloat = 1
+        var rot: Angle = .zero
+    }
+    @GestureState private var handleState = HandleState()
     var dragT: CGSize { gesture.translation }
-    var mag: CGFloat { gesture.mag }
-    var rot: Angle { gesture.rot }
+    var mag: CGFloat { gesture.mag * handleState.mag }
+    var rot: Angle { gesture.rot + handleState.rot }
+    // 中心吸附：拖到画布中线附近自动吸住，参考线由父视图画
+    var snappedX: Bool { gesture.translation != .zero && abs(baseCenter.x + dragT.width - canvas.width / 2) < 8 }
+    var snappedY: Bool { gesture.translation != .zero && abs(baseCenter.y + dragT.height - canvas.height / 2) < 8 }
 
     static func contentSize(_ el: JournalElement) -> CGSize {
         switch el.kind {
@@ -318,18 +340,20 @@ struct DraggableElement: View {
     var liveScale: Double { min(3.5, max(0.25, el.scale * Double(mag))) }
     var liveRotation: Double { el.rotation + rot.degrees }
     var liveCenter: CGPoint {
-        clamped(CGPoint(x: baseCenter.x + dragT.width,
-                        y: baseCenter.y + dragT.height),
-                scale: liveScale, rotation: liveRotation)
+        var pt = CGPoint(x: baseCenter.x + dragT.width, y: baseCenter.y + dragT.height)
+        if snappedX { pt.x = canvas.width / 2 }
+        if snappedY { pt.y = canvas.height / 2 }
+        return clamped(pt, scale: liveScale, rotation: liveRotation)
     }
 
     func commit(translation: CGSize, mag: CGFloat, rot: Angle) {
         var e = el
         e.scale = min(3.5, max(0.25, el.scale * Double(mag)))
         e.rotation = el.rotation + rot.degrees
-        let c = clamped(CGPoint(x: baseCenter.x + translation.width,
-                                y: baseCenter.y + translation.height),
-                        scale: e.scale, rotation: e.rotation)
+        var pt = CGPoint(x: baseCenter.x + translation.width, y: baseCenter.y + translation.height)
+        if abs(pt.x - canvas.width / 2) < 8 { pt.x = canvas.width / 2 }
+        if abs(pt.y - canvas.height / 2) < 8 { pt.y = canvas.height / 2 }
+        let c = clamped(pt, scale: e.scale, rotation: e.rotation)
         e.x = Double(c.x / canvas.width)
         e.y = Double(c.y / canvas.height)
         onCommit(e)
@@ -355,7 +379,19 @@ struct DraggableElement: View {
             .scaleEffect(liveScale)
             .rotationEffect(.degrees(liveRotation))
             .gesture(transformGesture)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { onSelect(); onDoubleTap() })
             .onTapGesture { if lock.activeID == nil { onSelect() } }
+            .contextMenu {
+                if el.kind == .text || el.kind == .note || el.kind == .stamp {
+                    Button { onSelect(); onEdit() } label: { Label("改字", systemImage: "pencil") }
+                }
+                Button { onSelect(); onDuplicate() } label: { Label("复制", systemImage: "doc.on.doc") }
+                Button { onSelect(); onLayer(1) } label: { Label("上移一层", systemImage: "arrow.up") }
+                Button { onSelect(); onLayer(-1) } label: { Label("下移一层", systemImage: "arrow.down") }
+                Button(role: .destructive) { onSelect(); onDelete() } label: { Label("删除", systemImage: "trash") }
+            }
+            .onChange(of: snappedX) { _, v in onGuide(v, snappedY) }
+            .onChange(of: snappedY) { _, v in onGuide(snappedX, v) }
             .offset(x: liveCenter.x - canvas.width / 2,
                     y: liveCenter.y - canvas.height / 2)
             .transaction { $0.animation = nil }
@@ -365,7 +401,7 @@ struct DraggableElement: View {
     // 旧版手势挂在 .position 之后，元素命中区撑满整个画布，
     // 两个手指落在不同元素上会同时拖动两个，且捏合被拖拽吞掉。
     var transformGesture: some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .simultaneously(with: MagnificationGesture())
             .simultaneously(with: RotationGesture())
             .updating($gesture) { value, state, _ in
@@ -381,9 +417,14 @@ struct DraggableElement: View {
                     state.rot = r
                 }
             }
+            .onChanged { _ in
+                // 起手即选中，选中框跟手出现，不等松手
+                if lock.activeID == el.id && !selected { onSelect() }
+            }
             .onEnded { value in
-                guard lock.activeID == el.id else { return }
-                lock.activeID = nil
+                onGuide(false, false)
+                guard lock.activeID == el.id && lock.activeKind == "move" else { return }
+                lock.release(el.id, kind: "move")
                 let translation = value.first?.first?.translation ?? gesture.translation
                 let m = value.first?.second ?? gesture.mag
                 let r = value.second ?? gesture.rot
@@ -398,7 +439,31 @@ struct DraggableElement: View {
     var handle: some View {
         Circle().fill(Color.white)
             .overlay(Circle().stroke(Theme.primary, lineWidth: 2))
-            .frame(width: 11, height: 11)
+            .frame(width: 13, height: 13)
+            .contentShape(Circle().inset(by: -14)) // 热区放大，好捏
+            .gesture(handleGesture)
+    }
+    // 拖任意一角：按手指相对元素中心的距离缩放、角度旋转
+    var handleGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($handleState) { value, state, _ in
+                guard lock.claim(el.id, kind: "handle") else { return }
+                let center = CGPoint(x: canvasOrigin.x + baseCenter.x, y: canvasOrigin.y + baseCenter.y)
+                let v = CGPoint(x: value.location.x - center.x, y: value.location.y - center.y)
+                if state.start == nil { state.start = v }
+                guard let start = state.start else { return }
+                let startLen = max(20, hypot(start.x, start.y))
+                state.mag = hypot(v.x, v.y) / startLen
+                state.rot = .radians(atan2(v.y, v.x) - atan2(start.y, start.x))
+            }
+            .onEnded { _ in
+                guard lock.activeID == el.id && lock.activeKind == "handle" else { return }
+                lock.release(el.id, kind: "handle")
+                if handleState.mag != 1 || handleState.rot != .zero {
+                    commit(translation: .zero, mag: handleState.mag, rot: handleState.rot)
+                }
+                onSelect()
+            }
     }
 }
 
@@ -417,7 +482,6 @@ struct EditorView: View {
     @State private var pageIndex: Int = 0
     @State private var stickerColor: Int = 0
     @State private var confirmDeletePage = false
-    @State private var showPages = false
     @State private var pageDir = 1
     @State private var selected: UUID?
     @State private var gestureLock = ElementGestureLock()
@@ -425,26 +489,77 @@ struct EditorView: View {
     @State private var brushColor = 0
     @State private var brushWidth: Double = 3
     @State private var currentStroke: [CGPoint] = []
-    @State private var showText = false
-    @State private var showStickers = false
-    @State private var showPaper = false
-    @State private var showBrush = false
+    // 单一面板状态：同一时间只有一个面板，不叠 sheet
+    enum Panel: Identifiable {
+        case text, stickers, paper, pages, export, editText
+        var id: Int {
+            switch self {
+            case .text: return 0; case .stickers: return 1; case .paper: return 2
+            case .pages: return 3; case .export: return 4; case .editText: return 5
+            }
+        }
+    }
+    @State private var panel: Panel?
+    enum SelectionPanel { case none, color, font }
+    @State private var selectionPanel: SelectionPanel = .none
+    @State private var guideX = false
+    @State private var guideY = false
+    @State private var canvasOrigin: CGPoint = .zero
     @State private var photoItem: PhotosPickerItem?
     @State private var undoStack: [Journal] = []
     @State private var redoStack: [Journal] = []
     @State private var editingText = ""
-    @State private var showEditText = false
     @State private var exportImage: UIImage?
-    @State private var showExport = false
     @State private var textDraft = ""
     @State private var textColor = 0
     @State private var textStyle = 0
     @State private var textSize: Double = 24
+    @FocusState private var textFocused: Bool
 
     func snapshot() { undoStack.append(journal); if undoStack.count > 40 { undoStack.removeFirst() }; redoStack = [] }
+    func haptic() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    func goPage(_ idx: Int) {
+        let target = min(max(0, idx), journal.pages.count - 1)
+        guard target != pageIndex else { return }
+        pageDir = target > pageIndex ? 1 : -1
+        selected = nil; selectionPanel = .none; brushMode = 0; panel = nil
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { pageIndex = target }
+        haptic()
+    }
+    func duplicateSelected() {
+        guard let i = selectedIndex else { return }
+        var copy = journal.pages[pageIndex].elements[i]
+        copy.id = UUID(); copy.x = min(0.88, copy.x + 0.07); copy.y = min(0.9, copy.y + 0.05)
+        addElement(copy)
+    }
+    func deleteSelected() {
+        guard let i = selectedIndex else { return }
+        snapshot(); journal.pages[pageIndex].elements.remove(at: i)
+        selected = nil; selectionPanel = .none; haptic()
+    }
+    // 双击：文字类进改字，其余复位缩放旋转
+    func doubleTapElement(_ el: JournalElement) {
+        if el.kind == .text || el.kind == .note || el.kind == .stamp {
+            editingText = el.text; panel = .editText
+        } else if let i = journal.pages[pageIndex].elements.firstIndex(where: { $0.id == el.id }) {
+            snapshot()
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                journal.pages[pageIndex].elements[i].scale = 1
+                journal.pages[pageIndex].elements[i].rotation = 0
+            }
+            haptic()
+        }
+    }
     func addElement(_ el: JournalElement) {
         snapshot(); var e = el; e.z = (journal.pages[pageIndex].elements.map(\.z).max() ?? 0) + 1
+        // 级联落点：连续添加不完全重叠
+        let n = journal.pages[pageIndex].elements.count % 5
+        if e.kind == .sticker || e.kind == .image || e.kind == .text || e.kind == .note {
+            e.x = min(0.82, max(0.18, e.x + Double(n - 2) * 0.045))
+            e.y = min(0.85, max(0.15, e.y + Double(n - 2) * 0.035))
+        }
         journal.pages[pageIndex].elements.append(e); selected = e.id
+        selectionPanel = .none; panel = nil; haptic()
     }
     // 一次性提交完整元素，无动画事务，避免中间帧
     func commitElement(_ e: JournalElement) {
@@ -536,20 +651,61 @@ struct EditorView: View {
     func canvasView(size: CGSize) -> some View {
         ZStack {
             PaperBackground(paper: journal.pages[pageIndex].paper).equatable()
-                .onTapGesture { if brushMode == 0 { selected = nil } }
+                .contentShape(Rectangle())
+                // 空白处：点按取消选中，双击加文字，横滑翻页（与元素手势不冲突：元素在上层先吃）
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    if brushMode == 0 { textDraft = ""; panel = .text }
+                })
+                .onTapGesture {
+                    if brushMode == 0 { selected = nil; selectionPanel = .none; panel = nil }
+                }
+                .gesture(DragGesture(minimumDistance: 28)
+                    .onEnded { v in
+                        guard brushMode == 0 else { return }
+                        let w = v.translation.width, h = v.translation.height
+                        if abs(w) > 70 && abs(w) > abs(h) * 1.6 {
+                            goPage(pageIndex + (w < 0 ? 1 : -1))
+                        }
+                    })
                 .zIndex(0)
             strokesCanvas(size: size).zIndex(1)
+            // 中心吸附参考线
+            if guideX {
+                Rectangle().fill(Theme.primary.opacity(0.55)).frame(width: 1)
+                    .frame(maxHeight: .infinity).zIndex(2).allowsHitTesting(false)
+            }
+            if guideY {
+                Rectangle().fill(Theme.primary.opacity(0.55)).frame(height: 1)
+                    .frame(maxWidth: .infinity).zIndex(2).allowsHitTesting(false)
+            }
             ForEach(journal.pages[min(pageIndex, journal.pages.count - 1)].elements) { el in
-                DraggableElement(el: el, canvas: size, selected: selected == el.id,
+                DraggableElement(el: el, canvas: size, canvasOrigin: canvasOrigin,
+                                 selected: selected == el.id,
                                  lock: gestureLock,
-                                 onSelect: { if selected != el.id { selected = el.id } },
-                                 onCommit: commitElement)
+                                 onSelect: { if selected != el.id { selected = el.id; selectionPanel = .none } },
+                                 onCommit: commitElement,
+                                 onDoubleTap: { doubleTapElement(el) },
+                                 onDuplicate: { duplicateSelected() },
+                                 onDelete: { deleteSelected() },
+                                 onLayer: { dir in if let i = selectedIndex { moveLayer(i, direction: dir) } },
+                                 onEdit: { editingText = el.text; panel = .editText },
+                                 onGuide: { gx, gy in
+                                     if gx != guideX || gy != guideY {
+                                         guideX = gx; guideY = gy
+                                         if gx || gy { haptic() }
+                                     }
+                                 })
                     .id(el.id)
                     .allowsHitTesting(brushMode == 0)
                     .zIndex(10 + Double(max(0, el.z)))
             }
         }
         .frame(width: size.width, height: size.height)
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { canvasOrigin = g.frame(in: .global).origin }
+                .onChange(of: g.frame(in: .global).origin) { _, o in canvasOrigin = o }
+        })
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .shadow(color: Color.black.opacity(0.08), radius: 14, y: 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -557,42 +713,81 @@ struct EditorView: View {
 
     @ViewBuilder
     var selectionBar: some View {
-        if let i = selectedIndex {
-            let kind = journal.pages[pageIndex].elements[i].kind
-            HStack(spacing: 2) {
-                if kind == .text || kind == .note {
-                    // 文字精简：改字/换色/字体/删除，缩放靠双指捏合
-                    barButton("改字", "pencil") { editingText = journal.pages[pageIndex].elements[i].text; showEditText = true }
-                    barButton("换色", "paintpalette.fill") {
-                        snapshot()
-                        journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
+        if brushMode == 0, let i = selectedIndex {
+            let el = journal.pages[pageIndex].elements[i]
+            VStack(alignment: .leading, spacing: 8) {
+                if selectionPanel == .color {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
+                                Button {
+                                    snapshot()
+                                    journal.pages[pageIndex].elements[i].colorIdx = idx
+                                    selectionPanel = .none; haptic()
+                                } label: {
+                                    Circle().fill(c).frame(width: 30, height: 30)
+                                        .overlay(Circle().stroke(Theme.ink.opacity((el.colorIdx ?? 0) == idx ? 0.55 : 0), lineWidth: 2.5))
+                                }
+                            }
+                        }.padding(.horizontal, 12).padding(.vertical, 9)
                     }
-                    barButton("字体", "textformat") {
-                        snapshot()
-                        journal.pages[pageIndex].elements[i].fontStyle = ((journal.pages[pageIndex].elements[i].fontStyle ?? 0) + 1) % fontStyleNames.count
-                    }
-                } else if kind == .sticker {
-                    barButton("换色", "paintpalette.fill") {
-                        snapshot()
-                        journal.pages[pageIndex].elements[i].colorIdx = ((journal.pages[pageIndex].elements[i].colorIdx ?? 0) + 1) % Theme.palette.count
-                    }
-                    barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
-                    barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
-                } else {
-                    // 照片/胶带/印章：复制/上移/下移/删除
-                    barButton("复制", "doc.on.doc.fill") {
-                        var copy = journal.pages[pageIndex].elements[i]
-                        copy.id = UUID(); copy.x = min(0.9, copy.x + 0.07); copy.y = min(0.92, copy.y + 0.05)
-                        addElement(copy)
-                    }
-                    barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
-                    barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
+                    .liquidGlassCapsule()
+                    .transition(.opacity.combined(with: .offset(y: 6)))
                 }
-                barButton("删除", "trash.fill") { snapshot(); journal.pages[pageIndex].elements.remove(at: i); selected = nil }
+                if selectionPanel == .font {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(fontStyleNames.enumerated()), id: \.offset) { idx, name in
+                                Button(name) {
+                                    snapshot()
+                                    journal.pages[pageIndex].elements[i].fontStyle = idx
+                                    selectionPanel = .none; haptic()
+                                }
+                                .font(styledFont(14, style: idx))
+                                .padding(.horizontal, 13).frame(height: 34)
+                                .foregroundStyle((el.fontStyle ?? 0) == idx ? .white : Theme.ink)
+                                .background((el.fontStyle ?? 0) == idx ? Theme.primary : Theme.cream)
+                                .clipShape(Capsule())
+                            }
+                        }.padding(.horizontal, 10).padding(.vertical, 8)
+                    }
+                    .liquidGlassCapsule()
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+                }
+                HStack(spacing: 2) {
+                    if el.kind == .text || el.kind == .note {
+                        barButton("改字", "pencil") { editingText = el.text; panel = .editText }
+                        barButton("换色", "paintpalette.fill") {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
+                                selectionPanel = selectionPanel == .color ? .none : .color
+                            }
+                        }
+                        barButton("字体", "textformat") {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
+                                selectionPanel = selectionPanel == .font ? .none : .font
+                            }
+                        }
+                    } else if el.kind == .sticker || el.kind == .tape || el.kind == .stamp {
+                        barButton("换色", "paintpalette.fill") {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
+                                selectionPanel = selectionPanel == .color ? .none : .color
+                            }
+                        }
+                        barButton("复制", "doc.on.doc.fill") { duplicateSelected() }
+                        barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
+                        barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
+                    } else {
+                        barButton("复制", "doc.on.doc.fill") { duplicateSelected() }
+                        barButton("上移", "arrow.up.circle.fill") { moveLayer(i, direction: 1) }
+                        barButton("下移", "arrow.down.circle.fill") { moveLayer(i, direction: -1) }
+                    }
+                    barButton("删除", "trash.fill") { deleteSelected() }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .liquidGlassCapsule()
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .liquidGlassCapsule()
-            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: kind)
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: el.kind)
+            .animation(.spring(response: 0.38, dampingFraction: 0.85), value: selectionPanel)
             .transition(.opacity.combined(with: .offset(y: 8)))
         }
     }
@@ -609,20 +804,89 @@ struct EditorView: View {
 
     // 悬浮液态玻璃胶囊工具栏（参考醒图/Canva悬浮工具坞 + iOS26 Liquid Glass）：
     // 不贴底白条，居中悬浮、线性图标统一、选中态胶囊高亮
+    // 工具栏与涂鸦条二选一占同一位置：进涂鸦整条变画笔控制，不再弹窗+浮标两层
+    @ViewBuilder
     var toolBar: some View {
-        HStack(spacing: 2) {
-            tool("文字", "textformat", active: false) { textDraft = ""; showText = true }
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                toolLabel("照片", "photo", active: false)
+        if brushMode != 0 {
+            brushBar
+        } else {
+            HStack(spacing: 2) {
+                tool("文字", "textformat", active: panel == .text) {
+                    textDraft = ""; panel = panel == .text ? nil : .text
+                }
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    toolLabel("照片", "photo", active: false)
+                }
+                tool("贴纸", "heart", active: panel == .stickers) {
+                    panel = panel == .stickers ? nil : .stickers
+                }
+                tool("涂鸦", "paintbrush.pointed", active: false) {
+                    selected = nil; selectionPanel = .none; panel = nil
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { brushMode = 1 }
+                    haptic()
+                }
+                tool("背景", "paintpalette", active: panel == .paper) {
+                    panel = panel == .paper ? nil : .paper
+                }
             }
-            tool("贴纸", "heart", active: false) { showStickers = true }
-            tool(brushMode == 0 ? "涂鸦" : "涂鸦中", "paintbrush.pointed", active: brushMode != 0) { showBrush = true }
-            tool("背景", "paintpalette", active: false) { showPaper = true }
+            .padding(.horizontal, 6).padding(.vertical, 6)
+            .liquidGlassCapsule()
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .transition(.opacity.combined(with: .offset(y: 10)))
         }
-        .padding(.horizontal, 6).padding(.vertical, 6)
+    }
+
+    var brushBar: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                brushModeChip("画笔", "pencil.tip", 1)
+                brushModeChip("荧光", "highlighter", 2)
+                brushModeChip("橡皮", "eraser.fill", 3)
+                Spacer()
+                Button("清空") { snapshot(); journal.pages[pageIndex].strokes = [] }
+                    .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.sub)
+                Button("完成") {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { brushMode = 0 }
+                    haptic()
+                }
+                .font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                .padding(.horizontal, 16).frame(height: 34)
+                .background(Theme.primary).clipShape(Capsule())
+            }
+            HStack(spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 9) {
+                        ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
+                            Button { brushColor = idx; if brushMode == 3 { brushMode = 1 } } label: {
+                                Circle().fill(c).frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(Theme.ink.opacity(brushColor == idx && brushMode != 3 ? 0.55 : 0), lineWidth: 2.5))
+                            }
+                        }
+                    }
+                }
+                Slider(value: $brushWidth, in: 1...10, step: 0.5).tint(Theme.primary).frame(width: 96)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
         .liquidGlassCapsule()
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
         .frame(maxWidth: .infinity)
+        .transition(.opacity.combined(with: .offset(y: 10)))
+    }
+
+    func brushModeChip(_ title: String, _ icon: String, _ mode: Int) -> some View {
+        Button { brushMode = mode; haptic() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .bold))
+            }
+            .padding(.horizontal, 12).frame(height: 34)
+            .foregroundStyle(brushMode == mode ? .white : Theme.ink)
+            .background(brushMode == mode ? Theme.primary : Theme.cream)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     func toolLabel(_ title: String, _ icon: String, active: Bool) -> some View {
@@ -642,30 +906,12 @@ struct EditorView: View {
             .buttonStyle(.plain)
     }
 
-    var brushPill: some View {
-        HStack(spacing: 6) {
-            Image(systemName: brushMode == 3 ? "eraser.fill" : (brushMode == 2 ? "highlighter" : "pencil.tip"))
-            Text(brushMode == 3 ? "橡皮中" : (brushMode == 2 ? "荧光笔中" : "涂鸦中"))
-                .font(.system(size: 12, weight: .bold))
-            Button("完成") { withAnimation { brushMode = 0 } }
-                .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                .padding(.horizontal, 10).frame(height: 24)
-                .background(Theme.primary).clipShape(Capsule())
-        }
-        .foregroundStyle(Theme.primary)
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Theme.card.opacity(0.96)).clipShape(Capsule())
-        .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
-        .transition(.scale(scale: 0.85).combined(with: .opacity))
-    }
-
     var pagesSheet: some View {
         NavigationStack {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 16) {
                     ForEach(Array(journal.pages.enumerated()), id: \.element.id) { idx, pg in
-                        Button { pageDir = idx >= pageIndex ? 1 : -1; withAnimation { pageIndex = idx }; selected = nil; showPages = false } label: {
+                        Button { goPage(idx) } label: {
                             VStack(spacing: 5) {
                                 PaperBackground(paper: pg.paper)
                                     .aspectRatio(0.75, contentMode: .fit)
@@ -678,7 +924,7 @@ struct EditorView: View {
                             }
                         }
                     }
-                    Button { addPage(); showPages = false } label: {
+                    Button { panel = nil; addPage() } label: {
                         VStack(spacing: 5) {
                             Image(systemName: "plus").font(.system(size: 20, weight: .bold))
                                 .foregroundStyle(Theme.primary)
@@ -691,7 +937,7 @@ struct EditorView: View {
                 }
                 .padding(20)
                 if journal.pages.count > 1 {
-                    Button(role: .destructive) { showPages = false; confirmDeletePage = true } label: {
+                    Button(role: .destructive) { panel = nil; confirmDeletePage = true } label: {
                         Label("删除当前页", systemImage: "trash")
                             .font(.system(size: 14, weight: .bold))
                     }.padding(.bottom, 20)
@@ -718,10 +964,7 @@ struct EditorView: View {
         }
         .background(AppBackground())
         .overlay(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                if brushMode != 0 { brushPill }
-                selectionBar
-            }
+            selectionBar
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.bottom, 80)
@@ -742,11 +985,11 @@ struct EditorView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 2) {
-                    Button { if pageIndex > 0 { pageDir = -1; withAnimation { pageIndex -= 1 }; selected = nil } } label: {
+                    Button { goPage(pageIndex - 1) } label: {
                         Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
                             .frame(width: 28, height: 36)
                     }.disabled(pageIndex == 0)
-                    Button { showPages = true } label: {
+                    Button { panel = .pages } label: {
                         VStack(spacing: 1) {
                             Text(journal.title).font(.system(size: 15, weight: .bold, design: .rounded))
                                 .foregroundStyle(Theme.ink).lineLimit(1)
@@ -754,35 +997,34 @@ struct EditorView: View {
                                 .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.sub)
                         }
                     }
-                    Button { if pageIndex < journal.pages.count - 1 { pageDir = 1; withAnimation { pageIndex += 1 }; selected = nil } } label: {
+                    Button { goPage(pageIndex + 1) } label: {
                         Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
                             .frame(width: 28, height: 36)
                     }.disabled(pageIndex >= journal.pages.count - 1)
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { if let last = undoStack.popLast() { redoStack.append(journal); journal = last; selected = nil; clampPage() } } label: {
+                Button { if let last = undoStack.popLast() { redoStack.append(journal); journal = last; selected = nil; selectionPanel = .none; clampPage(); haptic() } } label: {
                     Image(systemName: "arrow.uturn.backward")
                 }.disabled(undoStack.isEmpty)
-                Button { if let next = redoStack.popLast() { undoStack.append(journal); journal = next; selected = nil; clampPage() } } label: {
+                Button { if let next = redoStack.popLast() { undoStack.append(journal); journal = next; selected = nil; selectionPanel = .none; clampPage(); haptic() } } label: {
                     Image(systemName: "arrow.uturn.forward")
                 }.disabled(redoStack.isEmpty)
-                Button { exportImage = renderExport(); showExport = exportImage != nil } label: {
+                Button { selected = nil; selectionPanel = .none; exportImage = renderExport(); if exportImage != nil { panel = .export } } label: {
                     Image(systemName: "square.and.arrow.up.fill")
                 }.accessibilityLabel("导出分享")
             }
         }
-        .sheet(isPresented: $showPages) { pagesSheet }
-        .sheet(isPresented: $showText) { textSheet }
-        .sheet(isPresented: $showStickers) { stickerSheet }
-        .sheet(isPresented: $showPaper) { paperSheet }
-        .sheet(isPresented: $showBrush) { brushSheet }
-        .alert("修改文字", isPresented: $showEditText) {
-            TextField("文字", text: $editingText)
-            Button("取消", role: .cancel) {}
-            Button("保存") { let t = editingText.trimmingCharacters(in: .whitespacesAndNewlines); if let i = selectedIndex, !t.isEmpty { snapshot(); journal.pages[pageIndex].elements[i].text = t } }
+        .sheet(item: $panel) { which in
+            switch which {
+            case .pages: pagesSheet
+            case .text: textSheet
+            case .stickers: stickerSheet
+            case .paper: paperSheet
+            case .export: exportSheet
+            case .editText: editTextSheet
+            }
         }
-        .sheet(isPresented: $showExport) { exportSheet }
         .onChange(of: photoItem) { _, item in
             Task {
                 if let data = try? await item?.loadTransferable(type: Data.self) {
@@ -800,6 +1042,8 @@ struct EditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     TextField("写点什么…", text: $textDraft, axis: .vertical)
+                        .focused($textFocused)
+                        .onAppear { textFocused = true }
                         .font(styledFont(textSize, style: textStyle))
                         .foregroundStyle(Theme.color(textColor))
                         .padding(16).background(Theme.cream)
@@ -837,7 +1081,7 @@ struct EditorView: View {
                             addElement(JournalElement(kind: .text, text: textDraft, y: 0.4,
                                                       fontSize: textSize, colorIdx: textColor, fontStyle: textStyle))
                         }
-                        showText = false
+                        panel = nil
                     }
                     .font(cuteFont(17)).frame(maxWidth: .infinity).frame(height: 52)
                     .foregroundStyle(.white).background(Theme.primary)
@@ -847,7 +1091,7 @@ struct EditorView: View {
                             addElement(JournalElement(kind: .note, text: textDraft, y: 0.6,
                                                       fontSize: min(textSize, 20), colorIdx: textColor, fontStyle: textStyle))
                         }
-                        showText = false
+                        panel = nil
                     }
                     .font(cuteFont(15)).frame(maxWidth: .infinity).frame(height: 46)
                     .foregroundStyle(Theme.primary).background(Theme.primarySoft)
@@ -887,7 +1131,7 @@ struct EditorView: View {
                                                                   y: Double.random(in: 0.25...0.7),
                                                                   rotation: Double.random(in: -12...12),
                                                                   fontSize: 52, colorIdx: stickerColor))
-                                        showStickers = false
+                                        panel = nil
                                     } label: {
                                         StickerView(kind: s, color: Theme.color(stickerColor), size: 36)
                                             .frame(maxWidth: .infinity).frame(height: 56)
@@ -903,7 +1147,7 @@ struct EditorView: View {
                         ForEach(0..<7, id: \.self) { idx in
                             Button {
                                 addElement(JournalElement(kind: .tape, y: 0.15, rotation: -4, colorIdx: idx))
-                                showStickers = false
+                                panel = nil
                             } label: {
                                 TapeView(color: Theme.palette[idx], width: 36, height: 24)
                                     .rotationEffect(.degrees(-4))
@@ -928,7 +1172,7 @@ struct EditorView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14),
                                     GridItem(.flexible(), spacing: 14)], spacing: 14) {
                     ForEach(PaperKind.allCases) { p in
-                        Button { snapshot(); journal.pages[pageIndex].paper = p; showPaper = false } label: {
+                        Button { snapshot(); journal.pages[pageIndex].paper = p; panel = nil } label: {
                             VStack(spacing: 8) {
                                 PaperBackground(paper: p)
                                     .aspectRatio(0.75, contentMode: .fit)
@@ -948,52 +1192,29 @@ struct EditorView: View {
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 
-    var brushSheet: some View {
+    var editTextSheet: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 10) {
-                    brushModeButton("画笔", "pencil.tip", 1)
-                    brushModeButton("荧光笔", "highlighter", 2)
-                    brushModeButton("橡皮", "eraser.fill", 3)
-                    brushModeButton("关闭", "xmark.circle.fill", 0)
-                }
-                Text("颜色").font(cuteFont(16)).foregroundStyle(Theme.ink)
-                ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(Array(Theme.palette.enumerated()), id: \.offset) { idx, c in
-                        Button { brushColor = idx; if brushMode == 0 || brushMode == 3 { brushMode = 1 } } label: {
-                            Circle().fill(c).frame(width: 36, height: 36)
-                                .overlay(Circle().stroke(Theme.ink.opacity(brushColor == idx ? 0.5 : 0), lineWidth: 2.5))
-                        }
+            VStack(spacing: 16) {
+                TextField("文字", text: $editingText, axis: .vertical)
+                    .focused($textFocused)
+                    .onAppear { textFocused = true }
+                    .font(cuteFont(18))
+                    .padding(16).background(Theme.cream)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                Button("保存") {
+                    let t = editingText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let i = selectedIndex, !t.isEmpty {
+                        snapshot(); journal.pages[pageIndex].elements[i].text = t
                     }
+                    panel = nil
                 }
-                }
-                HStack {
-                    Text("粗细").font(cuteFont(16)).foregroundStyle(Theme.ink)
-                    Slider(value: $brushWidth, in: 1...10, step: 0.5).tint(Theme.primary)
-                }
-                Button("清空涂鸦") { snapshot(); journal.pages[pageIndex].strokes = [] }
-                    .font(cuteFont(15)).foregroundStyle(Theme.primary)
+                .buttonStyle(PrimaryButtonStyle())
                 Spacer()
             }
-            .padding(20)
-            .background(Theme.card)
-            .navigationTitle("涂鸦").navigationBarTitleDisplayMode(.inline)
+            .padding(20).background(Theme.card)
+            .navigationTitle("修改文字").navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.height(340)]).presentationDragIndicator(.visible)
-    }
-
-    func brushModeButton(_ title: String, _ icon: String, _ mode: Int) -> some View {
-        Button { brushMode = mode; showBrush = false } label: {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 22))
-                Text(title).font(.system(size: 12, weight: .bold))
-            }
-            .frame(maxWidth: .infinity).frame(height: 64)
-            .foregroundStyle(brushMode == mode ? .white : Theme.ink)
-            .background(brushMode == mode ? Theme.primary : Theme.cream)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-        }
+        .presentationDetents([.height(280)]).presentationDragIndicator(.visible)
     }
 
     @ViewBuilder
